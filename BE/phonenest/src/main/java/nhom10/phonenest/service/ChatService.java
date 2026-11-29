@@ -149,6 +149,14 @@ public class ChatService {
     private final SemanticSearchService semanticSearchService;
     private final UserPreferenceAggregationService userPreferenceService;
     private final ChatScopeGuard chatScopeGuard;
+    // ChatClient dự phòng: Qwen chạy bằng Ollama
+    private ChatClient ollamaChatClient;
+    @Autowired(required = false)
+    void setOllamaChatClient(
+            @org.springframework.beans.factory.annotation.Qualifier("ollamaChatClient")
+            ChatClient client) {
+        this.ollamaChatClient = client;
+    }
 
     /** 2B.7E: de lay gia NOI BO chua duyet (danh sach cam). Tuy chon: unit test co the khong co. */
     private nhom10.phonenest.repository.PhienBanSanPhamRepository phienBanRepository;
@@ -204,11 +212,29 @@ public class ChatService {
         List<Message> history = lichSuDaLuu(daLuu);
         // Cau hoi truoc cua chinh khach (khong che so tien) de giu ngan sach khi xin "lua chon khac".
         String cauHoiTruoc = "";
+        String cauHoiUserGanNhat = "";
         for (int i = daLuu.size() - 1; i >= 0; i--) {
-            if ("USER".equalsIgnoreCase(daLuu.get(i).getRole())) {
-                cauHoiTruoc = cat(chatHistoryService.layNoiDungHienThi(daLuu.get(i)));
+            if (!"USER".equalsIgnoreCase(daLuu.get(i).getRole())) {
+                continue;
+            }
+            String noiDung = cat(chatHistoryService.layNoiDungHienThi(daLuu.get(i)));
+            if (cauHoiUserGanNhat.isBlank()) {
+                cauHoiUserGanNhat = noiDung;
+            }
+            // Gặp yêu cầu bỏ giới hạn giá thì dừng kế thừa ngân sách cũ.
+            if (laGiaBaoNhieuCungDuoc(noiDung)) {
+                cauHoiTruoc = noiDung;
                 break;
             }
+            // Tìm câu hỏi gần nhất có đề cập ngân sách.
+            if (phanTichDieuKienGia(noiDung).active()) {
+                cauHoiTruoc = noiDung;
+                break;
+            }
+        }
+// Không có ngân sách trong lịch sử thì dùng câu hỏi gần nhất.
+        if (cauHoiTruoc.isBlank()) {
+            cauHoiTruoc = cauHoiUserGanNhat;
         }
         Set<String> daGioiThieu = new LinkedHashSet<>(chatHistoryService.layTatCaMaSanPhamDaGioiThieu(hoiThoai.getId()));
         chatHistoryService.luuTinNhan(hoiThoai.getId(), "USER", cauHoi);
@@ -285,17 +311,40 @@ public class ChatService {
                 || k.contains("con san pham nao");
     }
 
-    /** Cau hoi gan nhat cua khach trong lich su client (chi luot user; khong dung luot assistant). */
+    /** Lấy ngữ cảnh gần nhất và ngân sách gần nhất từ các lượt USER. */
     private String cauHoiTruocCuaKhach(List<ChatDto.Turn> history) {
-        if (history == null) return "";
+        if (history == null || history.isEmpty()) return "";
+        String cauHoiGanNhat = "";
+        String cauHoiCoNganSach = "";
         for (int i = history.size() - 1; i >= 0; i--) {
-            ChatDto.Turn t = history.get(i);
-            if (t != null && "user".equalsIgnoreCase(t.role()) && t.content() != null && !t.content().isBlank()) {
-                return cat(t.content());
+            ChatDto.Turn turn = history.get(i);
+            if (turn == null || !"user".equalsIgnoreCase(turn.role())
+                    || turn.content() == null || turn.content().isBlank()) {
+                continue;
+            }
+            String noiDung = cat(turn.content());
+            if (cauHoiGanNhat.isBlank()) {
+                cauHoiGanNhat = noiDung;
+            }
+            // Nếu khách bỏ giới hạn giá thì không kế thừa ngân sách cũ.
+            if (laGiaBaoNhieuCungDuoc(noiDung)) {
+                cauHoiCoNganSach = noiDung;
+                break;
+            }
+            if (phanTichDieuKienGia(noiDung).active()) {
+                cauHoiCoNganSach = noiDung;
+                break;
             }
         }
-        return "";
+        if (cauHoiGanNhat.isBlank()) return "";
+        // Giữ cả câu hỏi gần nhất và câu hỏi có ngân sách.
+        if (!cauHoiCoNganSach.isBlank()
+                && !cauHoiGanNhat.equals(cauHoiCoNganSach)) {
+            return cauHoiGanNhat + " " + cauHoiCoNganSach;
+        }
+        return cauHoiGanNhat;
     }
+
 
     private static String anMaSanPhamNoiBo(String reply) {
         if (reply == null || reply.isBlank()) return reply;
@@ -303,6 +352,67 @@ public class ChatService {
                 .replaceAll("[ \t]{2,}", " ")
                 .replaceAll(" *([,;:])", "$1")
                 .trim();
+    }
+
+    private ChatDto.Response goiAi(
+            ChatClient client,
+            String mode,
+            List<Message> messages,
+            List<SanPhamDto> ungVien,
+            Set<String> loaiTru,
+            List<SanPhamDto> sanPhamQuanTam,
+            List<SanPhamDto> tatCaKhaDung,
+            String cauHoiGoc
+    ) {
+        long startTime = System.nanoTime();
+        ChatDto.AiReply kq;
+
+        try {
+            var prompt = client.prompt().messages(messages);
+
+            if (productTools != null && "GEMINI_AI".equals(mode)) {
+                prompt = prompt.tools(productTools);
+            }
+
+            kq = prompt.call().entity(ChatDto.AiReply.class);
+
+        } finally {
+            long elapsed = (System.nanoTime() - startTime) / 1_000_000;
+            log.info("[AI SPEED] {} mất {} ms", mode, elapsed);
+        }
+
+
+        if (kq == null || kq.reply() == null || kq.reply().isBlank()) {
+            return null;
+        }
+
+        List<SanPhamDto> sanPhamDuocChon = sanPhamGoiY(kq.maSanPham(), ungVien);
+
+        if (sanPhamDuocChon.isEmpty() && productTools != null) {
+            sanPhamDuocChon = sanPhamXacMinh(kq.maSanPham(), loaiTru);
+        }
+
+        Set<Long> duocCongBo = soTienDuocCongBo(ungVien, sanPhamQuanTam);
+        duocCongBo.addAll(soTienDuocCongBo(sanPhamDuocChon, tatCaKhaDung));
+
+        if (!ChatPriceGuard.hopLe(
+                kq.reply(),
+                duocCongBo,
+                cauHoiGoc,
+                giaNoiBoChuaDuyet())) {
+            log.warn("{} trả về số tiền không hợp lệ, chuyển sang AI tiếp theo.", mode);
+            return null;
+        }
+
+        if (sanPhamDuocChon.isEmpty() && !ungVien.isEmpty()) {
+            sanPhamDuocChon = ungVien.stream().limit(3).toList();
+        }
+
+        return new ChatDto.Response(
+                anMaSanPhamNoiBo(kq.reply()),
+                sanPhamDuocChon,
+                mode
+        );
     }
 
     private ChatDto.Response xuLy(ChatDto.Request req, String cauHoiGoc, List<Message> history, Set<String> daGioiThieu, String cauHoiTruoc) {
@@ -360,12 +470,38 @@ public class ChatService {
                     "EXACT_PRODUCT_SEARCH"
             );
         }
-        // BƯỚC 6: PHÂN TÍCH GIÁ VÀ THƯƠNG HIỆU
+
+// BƯỚC 6: PHÂN TÍCH GIÁ VÀ THƯƠNG HIỆU
         boolean khongGioiHanGia = laGiaBaoNhieuCungDuoc(cauHoi);
+
         DieuKienGia dieuKienGia = khongGioiHanGia
                 ? new DieuKienGia(null, false, null, false, false)
                 : phanTichDieuKienGia(cauHoi);
+
+// Nếu câu hiện tại không nhắc ngân sách,
+// kế thừa ngân sách từ câu hỏi trước của khách.
+        if (!khongGioiHanGia
+                && !dieuKienGia.active()
+                && cauHoiTruoc != null
+                && !cauHoiTruoc.isBlank()) {
+
+            DieuKienGia giaTruoc = phanTichDieuKienGia(cauHoiTruoc);
+
+            boolean dangHoiTiepVeSanPham =
+                    detectBrand(cauHoi.toLowerCase(Locale.ROOT)) != null
+                            || chuanHoaVanBan(cauHoi).contains("dien thoai")
+                            || chuanHoaVanBan(cauHoi).contains("san pham");
+
+            if (giaTruoc.active() && dangHoiTiepVeSanPham) {
+                dieuKienGia = giaTruoc;
+            }
+        }
+
+// Biến final để sử dụng bên trong lambda.
+        final DieuKienGia dieuKienGiaApDung = dieuKienGia;
+
         String brand = detectBrand(cauHoi.toLowerCase(Locale.ROOT));
+
         // BƯỚC 7: KIỂM TRA SẢN PHẨM CÒN HÀNG
         List<SanPhamDto> tatCaKhaDung = sanPhamService.list(null, null, null, null, null, false)
                 .stream()
@@ -398,13 +534,18 @@ public class ChatService {
             );
         }
         // BƯỚC 8: LẤY THÔNG TIN HÀNH VI NGƯỜI DÙNG
+
         TrackingService.Preferences preferences = trackingService.preferences(req.visitorId());
         List<SanPhamDto> sanPhamQuanTam = sanPhamQuanTam(preferences);
-        if (brand != null) {
-            sanPhamQuanTam = sanPhamQuanTam.stream()
-                    .filter(s -> s.tenThuongHieu() != null && s.tenThuongHieu().equalsIgnoreCase(brand))
-                    .toList();
-        }
+
+        sanPhamQuanTam = sanPhamQuanTam.stream()
+                .filter(s -> brand == null
+                        || (s.tenThuongHieu() != null
+                        && s.tenThuongHieu().equalsIgnoreCase(brand)))
+                .filter(s -> !dieuKienGiaApDung.active()
+                        || dieuKienGiaApDung.hopLe(s.giaBan()))
+                .toList();
+
         // BƯỚC 9: TÌM SẢN PHẨM PHÙ HỢP
         List<SanPhamDto> ungVien = timSanPhamChoChatbot(cauHoi, sanPhamChinhXac, dieuKienGia, brand);
         if (!loaiTru.isEmpty()) {
@@ -430,73 +571,113 @@ public class ChatService {
                     "EXACT_PRODUCT_SEARCH"
             );
         }
-        // BƯỚC 11: GỌI GEMINI AI
+
+// BƯỚC 11: CHUẨN BỊ NGỮ CẢNH CHUNG CHO GEMINI VÀ QWEN
+        String systemPrompt = PROMPT;
+// Thông báo rõ ngân sách đang áp dụng cho Gemini và Qwen.
+        if (dieuKienGia.active()) {
+            String rangBuocGia = "\n\nNGÂN SÁCH ĐANG ÁP DỤNG:\n";
+
+            if (dieuKienGia.min() != null && dieuKienGia.max() != null) {
+                rangBuocGia += "- Giá từ " + tien(dieuKienGia.min())
+                        + " đến " + tien(dieuKienGia.max()) + ".";
+            } else if (dieuKienGia.max() != null) {
+                rangBuocGia += "- Giá tối đa " + tien(dieuKienGia.max()) + ".";
+            } else {
+                rangBuocGia += "- Giá từ " + tien(dieuKienGia.min()) + " trở lên.";
+            }
+
+            rangBuocGia += "\n- Chỉ tư vấn sản phẩm trong danh sách SẢN PHẨM "
+                    + "đáp ứng ngân sách này.";
+
+            systemPrompt += rangBuocGia;
+        }
+
+        String currentUserId = SecurityUtil.currentUserIdOrNull();
+        if (currentUserId != null) {
+            String userContext = userPreferenceService.buildAiPromptContext(currentUserId);
+            if (userContext != null && !userContext.isBlank()) {
+                systemPrompt += "\n\n" + userContext;
+            }
+        }
+        String hanhViText = sanPhamQuanTam.isEmpty()
+                ? "Chưa có lịch sử quan tâm phù hợp."
+                : sanPhamQuanTam.stream()
+                .map(this::sanPhamDong)
+                .collect(Collectors.joining("\n"));
+        systemPrompt = systemPrompt
+                .replace("{sanPham}", sanPhamText(ungVien))
+                .replace("{voucher}", voucherText())
+                .replace("{phiShip}", phiShipText())
+                .replace("{hanhVi}", hanhViText)
+                .replace("{daGioiThieu}", daGioiThieuText(daGioiThieu, timLuaChonKhac));
+        List<Message> messages = new ArrayList<>();
+        messages.add(new SystemMessage(systemPrompt));
+        messages.addAll(history);
+        messages.add(new UserMessage(cauHoiGoc));
+// BƯỚC 12: ƯU TIÊN GEMINI
         if (coKhoaAi()) {
             try {
-                String systemPrompt = PROMPT;
-                String currentUserId = SecurityUtil.currentUserIdOrNull();
-                if (currentUserId != null) {
-                    String userContext = userPreferenceService.buildAiPromptContext(currentUserId);
-                    if (userContext != null && !userContext.isBlank()) {
-                        systemPrompt += "\n\n" + userContext;
-                    }
-                }
-                String hanhViText = sanPhamQuanTam.isEmpty()
-                        ? "Chưa có lịch sử quan tâm phù hợp."
-                        : sanPhamQuanTam.stream().map(this::sanPhamDong).collect(Collectors.joining("\n"));
-                systemPrompt = systemPrompt
-                        .replace("{sanPham}", sanPhamText(ungVien))
-                        .replace("{voucher}", voucherText())
-                        .replace("{phiShip}", phiShipText())
-                        .replace("{hanhVi}", hanhViText)
-                        .replace("{daGioiThieu}", daGioiThieuText(daGioiThieu, timLuaChonKhac));
-                List<Message> messages = new ArrayList<>();
-                messages.add(new SystemMessage(systemPrompt));
-                messages.addAll(history);
-                messages.add(new UserMessage(cauHoiGoc));
+                ChatDto.Response response = goiAi(
+                        chatClient,
+                        "GEMINI_AI",
+                        messages,
+                        ungVien,
+                        loaiTru,
+                        sanPhamQuanTam,
+                        tatCaKhaDung,
+                        cauHoiGoc
+                );
 
-                var prompt = chatClient.prompt().messages(messages);
-                if (productTools != null) {
-                    prompt = prompt.tools(productTools);
+                if (response != null) {
+                    return response;
                 }
 
-                ChatDto.AiReply kq = prompt.call().entity(ChatDto.AiReply.class);
-                List<SanPhamDto> sanPhamDuocChon = List.of();
-
-                if (kq != null && kq.reply() != null && !kq.reply().isBlank()) {
-                    sanPhamDuocChon = sanPhamGoiY(kq.maSanPham(), ungVien);
-                    if (sanPhamDuocChon.isEmpty() && productTools != null) {
-                        sanPhamDuocChon = sanPhamXacMinh(kq.maSanPham(), loaiTru);
-                    }
-
-                    Set<Long> duocCongBo = soTienDuocCongBo(ungVien, sanPhamQuanTam);
-                    duocCongBo.addAll(soTienDuocCongBo(sanPhamDuocChon, tatCaKhaDung));
-
-                    if (!ChatPriceGuard.hopLe(kq.reply(), duocCongBo, cauHoiGoc, giaNoiBoChuaDuyet())) {
-                        log.warn("Chặn câu trả lời AI chứa số tiền ngoài dữ liệu giá được công bố. Chuyển sang chế độ dự phòng.");
-                        kq = null;
-                    }
-                }
-
-                if (kq != null && kq.reply() != null && !kq.reply().isBlank()) {
-                    if (sanPhamDuocChon.isEmpty() && !ungVien.isEmpty()) {
-                        sanPhamDuocChon = ungVien.stream().limit(3).toList();
-                    }
-                    return new ChatDto.Response(
-                            anMaSanPhamNoiBo(kq.reply()),
-                            sanPhamDuocChon,
-                            "GEMINI_AI"
-                    );
-                }
                 log.warn("Gemini không trả về nội dung hợp lệ.");
             } catch (Exception e) {
-                log.error("Lỗi khi gọi Gemini AI. Chuyển sang chế độ dự phòng.", e);
+                log.error("Gemini gặp lỗi. Chuyển sang Qwen.", e);
             }
         } else {
-            log.warn("Chưa cấu hình GEMINI_API_KEY. Chuyển sang chế độ dự phòng.");
+            log.warn("Chưa cấu hình GEMINI_API_KEY. Bỏ qua Gemini.");
         }
-        // BƯỚC 12: TRẢ LỜI DỰ PHÒNG
-        return traLoiTuDongTheoNhuCau(cauHoi, ungVien, dieuKienGia, preferences, sanPhamQuanTam, brand, loaiTru);
+
+// BƯỚC 13: QWEN DỰ PHÒNG
+        if (ollamaChatClient != null) {
+            try {
+                ChatDto.Response response = goiAi(
+                        ollamaChatClient,
+                        "QWEN_OLLAMA",
+                        messages,
+                        ungVien,
+                        loaiTru,
+                        sanPhamQuanTam,
+                        tatCaKhaDung,
+                        cauHoiGoc
+                );
+
+                if (response != null) {
+                    return response;
+                }
+
+                log.warn("Qwen không trả về nội dung hợp lệ.");
+            } catch (Exception e) {
+                log.error("Qwen Ollama gặp lỗi. Chuyển sang kịch bản dự phòng.", e);
+            }
+        } else {
+            log.warn("Chưa khởi tạo được ollamaChatClient.");
+        }
+
+// BƯỚC 14: DỰ PHÒNG CUỐI CÙNG
+        return traLoiTuDongTheoNhuCau(
+                cauHoi,
+                ungVien,
+                dieuKienGia,
+                preferences,
+                sanPhamQuanTam,
+                brand,
+                loaiTru
+        );
+
     }
 
     private List<SanPhamDto> timSanPhamChinhXac(String cauHoi) {
@@ -720,18 +901,21 @@ public class ChatService {
     }
 
     private boolean laCauHoiChaoHoi(String cauHoi) {
+        if (cauHoi == null || cauHoi.isBlank()) {
+            return false;
+        }
         String k = chuanHoaVanBan(cauHoi);
-
-        return k.matches(
-                "^(xin chao|chao|hello|hi|hey)( ban)?$"
-        )
-                || k.matches(
-                "^(xin chao|chao|hello|hi|hey).*" +
-                        "(ban la ai|ban lam gi|gioi thieu).*"
-        )
-                || k.matches(
-                "^(ban la ai|ban lam gi|gioi thieu ve ban).*"
-        );
+        // Các câu chào thông thường
+        if (k.matches("^(xin chao|chao|hello|hi|hey)( ban| shop| moi nguoi| phonenest)?[!.?]*$")) {
+            return true;
+        }
+        // Chào hỏi kết hợp giới thiệu trợ lý
+        if (k.matches("^(xin chao|chao|hello|hi|hey).*"
+                + "(ban la ai|ban lam gi|gioi thieu).*")) {
+            return true;
+        }
+        // Hỏi trực tiếp về trợ lý PhoneNest
+        return k.matches("^(ban la ai|ban lam gi|gioi thieu ve ban)[!.?]*$");
     }
 
     private boolean coKhoaAi() {
@@ -803,8 +987,15 @@ public class ChatService {
         if (k.contains("không quá") || k.contains("tối đa") || k.contains("không vượt quá"))
             return new DieuKienGia(null, false, gia, true, true);
         if (k.contains("khoảng") || k.contains("tầm") || k.contains("quanh")) {
-            BigDecimal saiSo = gia.multiply(new BigDecimal("0.1"));
-            return new DieuKienGia(gia.subtract(saiSo), true, gia.add(saiSo), true, true);
+            // "Tầm 10 triệu" => khoảng 8 đến 12 triệu.
+            BigDecimal saiSo = gia.multiply(new BigDecimal("0.2"));
+            return new DieuKienGia(
+                    gia.subtract(saiSo),
+                    true,
+                    gia.add(saiSo),
+                    true,
+                    true
+            );
         }
         return new DieuKienGia(null, false, gia, true, true);
     }
