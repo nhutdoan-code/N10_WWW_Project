@@ -1,4 +1,3 @@
-
 package nhom10.phonenest.config;
 
 import org.springframework.ai.chat.client.ChatClient;
@@ -8,10 +7,13 @@ import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 @Configuration
 public class AiConfig {
-    // ChatClient chính: Gemini
+    // ChatClient chính: Gemini. @Primary để các chỗ inject ChatClient không qualifier
+    // (ChatService, ChatScopeGuard) luôn nhận Gemini, không nhập nhằng với ollamaChatClient.
+    @Primary
     @Bean
     public ChatClient chatClient(ChatClient.Builder builder) {
         return builder.build();
