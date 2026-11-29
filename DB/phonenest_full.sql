@@ -1,11 +1,13 @@
 -- ====================================================================
--- PhoneNest — Database đầy đủ (Schema + Migration 03..32 + Dữ liệu demo)
+-- PhoneNest — Database đầy đủ (Schema + Migration 03..33 + Dữ liệu demo)
 --
 -- NỘI DUNG
---   * Schema đã gồm migration 03, 05-09, 11, 12, 15-32 (pn_migration_log có M12/M15/M16).
+--   * Schema đã gồm migration 03, 05-09, 11, 12, 15-33 (pn_migration_log có M12/M15/M16).
 --     M24: YeuCauHauMai.maKh (chủ sở hữu) + maDonHang cho phép NULL; M25: trạng thái kiểm tra/xác minh + ketQuaXuLy. M26 adds after-sales assignment storage.
 --     M27-M31 (thanh toán VNPay): ThanhToan.maGiaoDichNganHang + cột hoàn VNPay, trạng thái đơn CHO_THANH_TOAN,
 --     bảng PhienThanhToan (checkout trả trước), trạng thái DANG_HOAN_TIEN, cột hoàn VNPay trên YeuCauDoiTra.
+--     M32: khách xác nhận kết quả hậu mãi. M33: phương án đổi máy V17 (lyDoDoi, maPhienBanDoi, giaTriDoi, tienBu,
+--     daKiemTraDoi, maThuChenhLech, ngayThuChenhLech, daGiaoMayDoi) + YeuCauDoiTra.hangTraBanDuoc (cộng tồn / cách ly).
 --   * 44 bảng (M21 cần MariaDB >= 11.7 vì kiểu VECTOR). Dữ liệu demo (cập nhật 15/11/2026):
 --       - 75 sản phẩm đang bán, 433 phiên bản (RAM/ROM/màu) có giá tham khảo từ nhà bán lẻ chính hãng
 --         (CellphoneS / Thế Giới Di Động, nguồn ghi ở PhienBanSanPham.nguonXacMinh), đã phê duyệt bán (APPROVED).
@@ -5923,7 +5925,17 @@ CREATE TABLE `YeuCauDoiTra` (
   `ngayYeuCauHoanVnPay` datetime DEFAULT NULL,
   `nguoiYeuCauHoanVnPay` varchar(245) DEFAULT NULL,
   `thongBaoHoanVnPay` varchar(500) DEFAULT NULL,
+  `lyDoDoi` varchar(50) DEFAULT NULL,
+  `maPhienBanDoi` varchar(50) DEFAULT NULL,
+  `giaTriDoi` decimal(15,2) DEFAULT NULL,
+  `tienBu` decimal(15,2) DEFAULT NULL,
+  `daKiemTraDoi` tinyint(1) NOT NULL DEFAULT 0,
+  `maThuChenhLech` varchar(150) DEFAULT NULL,
+  `ngayThuChenhLech` datetime DEFAULT NULL,
+  `daGiaoMayDoi` tinyint(1) NOT NULL DEFAULT 0,
+  `hangTraBanDuoc` tinyint(1) DEFAULT NULL,
   PRIMARY KEY (`maYeuCau`),
+  UNIQUE KEY `uq_return_exchange_receipt` (`maThuChenhLech`),
   KEY `FK_YeuCauDoiTra_DonHang` (`maDonHang`),
   CONSTRAINT `FK_YeuCauDoiTra_DonHang` FOREIGN KEY (`maDonHang`) REFERENCES `DonHang` (`maDonHang`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

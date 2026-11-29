@@ -33,9 +33,13 @@ public class AfterSalesAdminWorkflow {
     private final ThanhToanRepository payments;
     private final AfterSalesCustomerConfirmationService customerConfirmation;
     public static final Set<String> REJECT_REASONS = Set.of("Quá hạn chính sách", "Không đủ điều kiện", "Minh chứng không hợp lệ", "Sản phẩm không khớp", "Khác");
-    public record Action(String action, String note, String reason, String department, String status, String ketQuaXuLy) {
+    /** sellable: chỉ dùng cho RESTOCK — Admin xác nhận hàng trả đủ điều kiện cộng tồn bán (mặc định cách ly). */
+    public record Action(String action, String note, String reason, String department, String status, String ketQuaXuLy, Boolean sellable) {
+        public Action(String action, String note, String reason, String department, String status, String ketQuaXuLy) {
+            this(action, note, reason, department, status, ketQuaXuLy, null);
+        }
         public Action(String action, String note, String reason, String department, String status) {
-            this(action, note, reason, department, status, null);
+            this(action, note, reason, department, status, null, null);
         }
     }
     public record AssignmentRequest(String maNguoiPhuTrach, LocalDateTime hanXuLy, String ghiChu) {}
@@ -44,7 +48,7 @@ public class AfterSalesAdminWorkflow {
                          LocalDateTime created, LocalDateTime delivered, LocalDateTime confirmed,
                          LocalDateTime deadline, Boolean eligibleAtSubmission, String voucher,
                          java.math.BigDecimal discount, String orderStatus, String payment, java.math.BigDecimal gross, java.math.BigDecimal allocatedDiscount,
-                         Assignment assignment) {}
+                         Assignment assignment, boolean codPaid) {}
     private AppException bad(String message) { return new AppException(HttpStatus.BAD_REQUEST, message); }
     private AppException missing() { return new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu"); }
     private boolean isReturn(String source) {
@@ -156,11 +160,13 @@ public class AfterSalesAdminWorkflow {
         var confirmed = order == null ? null : order.getNgayKhachXacNhan();
         var deadline = complaint ? null : AfterSalesPolicy.end(delivered, confirmed, warranty);
         Boolean eligible = order == null || complaint || created == null ? null : AfterSalesPolicy.eligible(order.getTrangThai(), delivered, confirmed, warranty, created);
+        var payment = order == null ? null : nhom10.phonenest.util.OrderPaymentPolicy.effective(
+                payments.findByDonHangMaDonHangOrderByNgayTaoDesc(order.getMaDonHang()));
         return new Detail(timeline, steps(timeline), phone, created, delivered, confirmed, deadline, eligible,
                 order == null || order.getKhuyenMai() == null ? null : order.getKhuyenMai().getMaKm(),
                 order == null ? null : order.getGiamGia(), order == null ? null : order.getTrangThai().name(),
-                order == null ? null : payments.findByDonHangMaDonHangOrderByNgayTaoDesc(order.getMaDonHang()).stream().map(ThanhToan::getPhuongThuc).filter(Objects::nonNull).findFirst().map(Enum::name).orElse(null), gross, allocated,
-                assignment(source, id));
+                payment == null || payment.getPhuongThuc() == null ? null : payment.getPhuongThuc().name(), gross, allocated,
+                assignment(source, id), order != null && nhom10.phonenest.util.OrderPaymentPolicy.codPaid(payment, order.getTongThanhToan()));
     }
     public void execute(String source, String id, Action action) {
         if (action == null || action.action() == null) throw bad("Chọn thao tác");
@@ -212,9 +218,15 @@ public class AfterSalesAdminWorkflow {
             case "TRIAGE" -> { if (!ret || !"CHO_DUYET".equals(status) || note.isBlank()) throw bad("Chỉ tiếp nhận yêu cầu đang chờ duyệt và cần ghi phản hồi"); send = true; }
             case "REQUEST_INFO", "REPLY" -> { if (note.isBlank()) throw bad("Vui lòng nhập phản hồi gửi khách"); send = true; }
             case "TRANSFER" -> { if (!Set.of("Kỹ thuật", "Kho", "Kế toán", "Chăm sóc khách hàng").contains(Objects.toString(action.department(), "")) || note.isBlank()) throw bad("Chọn bộ phận và ghi lý do điều chuyển"); }
-            case "RECEIVE_CHECK" -> { if (!ret || !Set.of("DA_DUYET", "DANG_XU_LY").contains(status) || note.isBlank()) throw bad("Chỉ xác nhận nhận và kiểm tra hàng đã duyệt; cần ghi kết quả"); }
+            case "RECEIVE_CHECK" -> {
+                if (!ret || note.isBlank()) throw bad("Cần ghi kết quả kiểm tra máy");
+                boolean exchange = r.getChiTiet().stream().anyMatch(c -> c.getLoaiYeuCau() == LoaiYeuCauDoiTra.DOI_HANG);
+                if (exchange && "CHO_DUYET".equals(status)) returnService.inspectExchange(id);
+                else if (exchange || !Set.of("DA_DUYET", "DANG_XU_LY").contains(status)) throw bad("Không thể kiểm tra ở trạng thái này");
+            }
             case "RESTOCK" -> { if (!ret || !done.contains("RECEIVE_CHECK") || r.getChiTiet().isEmpty() || r.getChiTiet().stream().anyMatch(c -> c.isDaNhapKho()) || note.isBlank()) throw bad("Cần kiểm tra máy trước khi nhập kho và ghi chú tình trạng"); }
-            case "EXCHANGE_HANDOVER" -> { if (!ret || !"DANG_XU_LY".equals(status) || r.getChiTiet().isEmpty() || r.getChiTiet().stream().anyMatch(c -> !c.isDaNhapKho() || c.getLoaiYeuCau() != LoaiYeuCauDoiTra.DOI_HANG) || note.isBlank()) throw bad("Cần nhập kho máy cũ và ghi thông tin máy đã giao đổi"); }
+            case "EXCHANGE_PAYMENT" -> { if (!ret) throw bad("Chỉ áp dụng đổi máy"); returnService.recordExchangePayment(id, note); }
+            case "EXCHANGE_HANDOVER" -> { if (!ret || !"DANG_XU_LY".equals(status) || r.getChiTiet().isEmpty() || r.getChiTiet().stream().anyMatch(c -> !c.isDaNhapKho() || c.getLoaiYeuCau() != LoaiYeuCauDoiTra.DOI_HANG) || note.isBlank()) throw bad("Cần xử lý máy cũ và ghi thông tin máy đã giao đổi"); returnService.handoverExchange(id); }
             case "WARRANTY_RECEIVE" -> { if (!warranty || !"DANG_XU_LY".equals(status) || note.isBlank()) throw bad("Cần tiếp nhận bảo hành và ghi nhận tình trạng máy"); }
             case "WARRANTY_REPAIR" -> { if (!warranty || !"DANG_XU_LY".equals(status) || !done.contains("WARRANTY_RECEIVE") || note.isBlank()) throw bad("Cần nhận máy và ghi thông tin sửa chữa"); }
             case "WARRANTY_HANDOVER" -> { if (!warranty || !"DANG_XU_LY".equals(status) || !done.contains("WARRANTY_REPAIR") || !nhom10.phonenest.util.WarrantyDevicePolicy.validResolution(note)) throw bad("Chọn kết quả bảo hành và ghi rõ xử lý thực tế trước khi bàn giao"); h.setKetQuaXuLy(note); }
@@ -244,7 +256,7 @@ public class AfterSalesAdminWorkflow {
         if (ret) r.setNgayCapNhat(now); else h.setNgayCapNhat(now);
         if ("EXCHANGE_HANDOVER".equals(event)) customerConfirmation.request(r, "Cửa hàng đã giao máy đổi. " + note);
         if ("WARRANTY_HANDOVER".equals(event)) customerConfirmation.request(h, "Cửa hàng đã sửa chữa/thay thế và trả máy bảo hành. " + note);
-        if ("RESTOCK".equals(event)) returnService.xacNhanNhapKho(id, SecurityUtil.currentUserId(), note);
+        if ("RESTOCK".equals(event)) returnService.xacNhanNhapKho(id, SecurityUtil.currentUserId(), note, Boolean.TRUE.equals(action.sellable()));
         if ("REQUEST_CONFIRMATION".equals(event)) {
             if (ret) customerConfirmation.request(r, note);
             else customerConfirmation.request(h, note);
@@ -260,14 +272,17 @@ public class AfterSalesAdminWorkflow {
         if (!"RESTOCK".equals(event)) record(id, data);
     }
     public DoiTraDto restock(String id, String admin, String note) {
+        return restock(id, admin, note, false);
+    }
+    public DoiTraDto restock(String id, String admin, String note, boolean sellable) {
         var y = returns.findByIdForUpdate(id).orElseThrow(this::missing);
         if (note == null || note.isBlank()) throw bad("Vui lòng ghi chú tình trạng khi nhập kho");
         if (!steps(history(id)).contains("RECEIVE_CHECK")) throw bad("Cần xác nhận đã nhận và kiểm tra máy trước khi nhập kho");
-        return returnService.xacNhanNhapKho(id, admin, note.trim());
+        return returnService.xacNhanNhapKho(id, admin, note.trim(), sellable);
     }
     /** Retained for older callers; the new workflow endpoint must supply an audit note. */
     public DoiTraDto restock(String id, String admin) {
-        return restock(id, admin, "");
+        return restock(id, admin, "", false);
     }
     public void checkCompletion(String source, String id) {
         if (isReturn(source)) {

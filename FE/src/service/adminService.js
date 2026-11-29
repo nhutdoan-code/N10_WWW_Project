@@ -28,6 +28,7 @@ export const adminService = {
   restoreBrand: (ma) => api.put(`/admin/brands/${ma}/restore`),
 
   orders: () => api.get('/admin/orders'),
+  order: (ma) => api.get(`/admin/orders/${encodeURIComponent(ma)}`),
 
   filterOrders: (params) =>
       api.get('/admin/orders/filter', { params }),
@@ -35,11 +36,11 @@ export const adminService = {
   updateOrderStatus: (ma, trangThai) => api.put(`/admin/orders/${ma}/status`, null, { params: { trangThai } }),
   cancelOrder: (ma, data) => api.put(`/admin/orders/${ma}/cancel`, data),
   markDelivered: (ma) => api.put(`/admin/orders/${ma}/mark-delivered`),
+  confirmCodPayment: (ma) => api.put(`/admin/orders/${encodeURIComponent(ma)}/confirm-cod-payment`),
   momoRefundStatus: (ma) => api.get(`/admin/orders/${ma}/momo/refund-status`),
   refundMomoPayment: (ma) => api.post(`/admin/orders/${ma}/momo/refund`),
   vnPayRefundStatus: (ma) => api.get(`/admin/orders/${ma}/vnpay/refund-status`),
   refundVnPayPayment: (ma) => api.post(`/admin/orders/${ma}/vnpay/refund`),
-  updateOrderLine: (ma, maSanPham, soLuong) => api.put(`/admin/orders/${ma}/items/${maSanPham}`, { soLuong }),
 
   accounts: () => api.get('/admin/accounts'),
   accountsPage: (params) => api.get('/admin/accounts/page', { params }),

@@ -37,7 +37,8 @@ DB/
 │   ├── 29_prepaid_checkout_sessions.sql    # Tạo đơn online sau khi IPN xác nhận thanh toán (+ _rollback)
 │   ├── 30_vnpay_refund_api.sql             # Hoàn giao dịch VNPay cần đối soát (+ _rollback)
 │   ├── 31_vnpay_return_refund.sql          # Hoàn một phần VNPay cho yêu cầu đổi trả (+ _rollback)
-│   └── 32_after_sales_customer_confirmation.sql # Khách xác nhận kết quả hậu mãi, tự đóng sau 3 ngày (+ _rollback)
+│   ├── 32_after_sales_customer_confirmation.sql # Khách xác nhận kết quả hậu mãi, tự đóng sau 3 ngày (+ _rollback)
+│   └── 33_exchange_workflow.sql            # Đổi máy V17: phương án đổi, thu chênh lệch, hàng trả cộng tồn/cách ly (+ _rollback)
 ├── phonenest_full.sql                      # File SQL hợp nhất toàn bộ (Schema + Migrations + Seeds)
 └── README.md                               # Hướng dẫn này
 ```
@@ -57,6 +58,10 @@ Database đang dùng (đã có M26): sao lưu rồi chạy lần lượt `27_vnp
 ### Migration 32 — Khách xác nhận kết quả hậu mãi
 
 Database đang dùng: sao lưu rồi chạy `32_after_sales_customer_confirmation.sql` trước khi chạy backend mới. Sau khi cửa hàng ghi nhận giao máy đổi, trả máy bảo hành, hoàn tiền hoặc phương án khiếu nại, khách có 3 ngày để xác nhận hoặc báo chưa nhận. Quá hạn sẽ tự hoàn tất và có nhật ký riêng. Cài mới chỉ cần import `phonenest_full.sql`.
+
+### Migration 33 — Đổi máy V17 & xử lý hàng trả
+
+Database đang dùng (đã có M32): sao lưu rồi chạy `33_exchange_workflow.sql` trước khi chạy backend mới. M33 thêm vào `YeuCauDoiTra` phương án đổi máy có cấu trúc (lý do, phiên bản đổi, giá trị thực mua, chênh lệch, đã kiểm tra, chứng từ thu chênh lệch, đã giao máy đổi) và cờ `hangTraBanDuoc` (hàng trả được cộng lại tồn bán hay cách ly). Yêu cầu đổi cũ (trước M33) không có phương án đổi nên sẽ không được duyệt/giao tự động. Script dùng `IF NOT EXISTS` nên chạy lại không lỗi. Cài mới chỉ cần import `phonenest_full.sql`.
 
 ### Phương án A: Dùng file hợp nhất `phonenest_full.sql` (Khuyến nghị cho Setup mới)
 

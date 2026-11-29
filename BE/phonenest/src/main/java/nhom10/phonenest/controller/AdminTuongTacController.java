@@ -98,8 +98,13 @@ public class AdminTuongTacController {
     }
 
     @PostMapping("/returns/{ma}/restock")
-    public DoiTraDto xacNhanNhapKho(@PathVariable String ma, @RequestBody java.util.Map<String, String> body) {
-        return workflow.restock(ma, SecurityUtil.currentUserId(), body.get("note"));
+    public DoiTraDto xacNhanNhapKho(@PathVariable String ma,
+                                    @RequestParam(defaultValue = "false") boolean sellable,
+                                    @RequestBody(required = false) java.util.Map<String, Object> body) {
+        // Ghi chú bắt buộc (PR #32); sellable = hàng trả đủ điều kiện cộng tồn bán (PR #33), nhận từ query hoặc body.
+        String note = body == null ? null : java.util.Objects.toString(body.get("note"), null);
+        boolean banDuoc = sellable || (body != null && Boolean.parseBoolean(java.util.Objects.toString(body.get("sellable"), "false")));
+        return workflow.restock(ma, SecurityUtil.currentUserId(), note, banDuoc);
     }
 
     @PostMapping("/returns/{ma}/refund")
