@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.crypto.Mac;
@@ -275,7 +276,7 @@ class VnPayPaymentServiceTest {
     }
 
     @Test
-    void retryingPendingRefundReusesOriginalRequestIdentityAndTimestamp() throws Exception {
+    void checkingPendingRefundResendsSameRefundRequestAndOnlyMarksItCompleteAfterConfirmation() throws Exception {
         payment.setMaGiaoDich("TT001");
         payment.setMaGiaoDichNganHang("123456789012345");
         payment.setNgayTao(LocalDateTime.of(2026, 11, 27, 17, 0));
@@ -284,10 +285,10 @@ class VnPayPaymentServiceTest {
         payment.setMaYeuCauHoanVnPay("REFUND-REQUEST-001");
         payment.setNgayYeuCauHoanVnPay(LocalDateTime.of(2026, 11, 28, 9, 15));
         payment.setNguoiYeuCauHoanVnPay("ADMIN001");
-        when(thanhToanRepository.findByMaGiaoDichForUpdate("TT001")).thenReturn(Optional.of(payment));
 
         ObjectMapper objectMapper = new ObjectMapper();
         List<Map<String, String>> requests = new CopyOnWriteArrayList<>();
+        AtomicInteger queryCount = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/refund", exchange -> {
             Map<String, String> request = objectMapper.readValue(exchange.getRequestBody(),
@@ -296,16 +297,18 @@ class VnPayPaymentServiceTest {
             Map<String, String> response = new LinkedHashMap<>();
             response.put("vnp_ResponseId", "RESP001");
             response.put("vnp_Command", "refund");
-            response.put("vnp_ResponseCode", "00");
-            response.put("vnp_Message", "Processing.");
+            boolean firstRequest = queryCount.getAndIncrement() == 0;
+            response.put("vnp_ResponseCode", firstRequest ? "94" : "00");
+            String transactionStatus = firstRequest ? "06" : "00";
+            response.put("vnp_Message", firstRequest ? "Processing." : "Success.");
             response.put("vnp_TmnCode", TMN_CODE);
             response.put("vnp_TxnRef", request.get("vnp_TxnRef"));
-            response.put("vnp_Amount", request.get("vnp_Amount"));
+            response.put("vnp_Amount", "1250000");
             response.put("vnp_BankCode", "NCB");
             response.put("vnp_PayDate", "20261127203000");
             response.put("vnp_TransactionNo", "REFUND_TXN_001");
             response.put("vnp_TransactionType", "02");
-            response.put("vnp_TransactionStatus", "06");
+            response.put("vnp_TransactionStatus", transactionStatus);
             response.put("vnp_OrderInfo", request.get("vnp_OrderInfo"));
             try {
                 response.put("vnp_SecureHash", refundResponseSignature(response));
@@ -324,15 +327,25 @@ class VnPayPaymentServiceTest {
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/refund");
             ReflectionTestUtils.setField(service, "serverIp", "203.0.113.8");
 
-            service.refundPendingPayment("DH001", "ADMIN002");
-            service.refundPendingPayment("DH001", "ADMIN003");
+            var firstCheck = service.refundPendingPayment("DH001", "ADMIN002");
+            var secondCheck = service.refundPendingPayment("DH001", "ADMIN003");
 
             assertThat(requests).hasSize(2);
-            assertThat(requests.get(1)).containsEntry("vnp_RequestId", requests.get(0).get("vnp_RequestId"))
-                    .containsEntry("vnp_CreateDate", requests.get(0).get("vnp_CreateDate"))
+            assertThat(firstCheck.status()).isEqualTo(TrangThaiThanhToan.DANG_HOAN_TIEN.name());
+            assertThat(secondCheck.status()).isEqualTo(TrangThaiThanhToan.DA_HOAN_TIEN.name());
+            assertThat(payment.getMaGiaoDichHoanVnPay()).isEqualTo("REFUND_TXN_001");
+            assertThat(requests.get(0))
+                    .containsEntry("vnp_Command", "refund")
+                    .containsEntry("vnp_RequestId", "REFUND-REQUEST-001")
+                    .containsEntry("vnp_CreateDate", "20261128091500")
                     .containsEntry("vnp_CreateBy", "ADMIN001")
+                    .containsEntry("vnp_TxnRef", "TT001")
+                    .containsEntry("vnp_OrderInfo", "Hoan tien don hang DH001")
                     .containsEntry("vnp_TransactionDate", "20261127183000")
-                    .containsEntry("vnp_SecureHash", requests.get(0).get("vnp_SecureHash"));
+                    .containsEntry("vnp_Amount", "1250000")
+                    .containsKeys("vnp_IpAddr", "vnp_SecureHash");
+            assertThat(requests.get(1)).containsAllEntriesOf(requests.get(0));
+            assertThat(requests.get(0).get("vnp_SecureHash")).isEqualTo(refundRequestSignature(requests.get(0)));
         } finally {
             server.stop(0);
         }
