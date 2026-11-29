@@ -144,7 +144,6 @@ public class AuthService {
                     "Chào mừng bạn đến với PhoneNest",
                     "Xin chào " + kh.getHoTen()
                             + ", tài khoản của bạn đã được tạo thành công."
-                            + " Mã giới thiệu của bạn: " + ma
             );
         } catch (Exception e) {
             // Ghi nhận lỗi để kiểm tra cấu hình email khi cần.

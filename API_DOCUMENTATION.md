@@ -44,7 +44,7 @@ Vai trò suy ra từ bảng: có trong `QuanTriVien` → `ADMIN`, ngược lại
 |---|---|---|
 | Guest | Duyệt danh mục dạng cây, xem/lọc/sắp xếp (giá, đánh giá, bán chạy), chi tiết, đánh giá & hỏi đáp, sản phẩm liên quan, đăng ký | `/api/products`, `/api/categories`, `/api/auth/register` |
 | Guest | Giỏ hàng tạm (trình duyệt), tự đồng bộ vào CSDL khi đăng nhập | `CartContext`, `POST /api/customer/cart/sync` |
-| Customer | Đăng nhập/đăng xuất, quên & đặt lại mật khẩu, mã giới thiệu | `/api/auth/*` |
+| Customer | Đăng nhập/đăng xuất, quên & đặt lại mật khẩu | `/api/auth/*` |
 | Customer | Hồ sơ, đổi mật khẩu, điểm tích lũy & hạng thành viên | `/api/customer/profile` |
 | Customer | Sổ địa chỉ (thêm/sửa/xóa/mặc định) | `/api/customer/addresses` |
 | Customer | Giỏ hàng: thêm, tăng/giảm, xóa, xóa hết, kiểm tra tồn kho & trạng thái kinh doanh | `/api/customer/cart` |

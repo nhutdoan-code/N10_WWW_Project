@@ -14,7 +14,6 @@ const EMPTY = {
     ngaySinh: '',
     matKhau: '',
     nhapLai: '',
-    maGioiThieu: '',
 };
 
 function EyeIcon({ visible }) {
@@ -81,7 +80,6 @@ export default function RegisterPage() {
             await authService.register({
                 ...data,
                 ngaySinh: data.ngaySinh || null,
-                maGioiThieu: data.maGioiThieu.trim() || null,
             });
 
             toast('Đăng ký tài khoản thành công!');
@@ -169,12 +167,6 @@ export default function RegisterPage() {
                         <EyeIcon visible={showNhapLai} />
                     </button>
                 </div>
-
-                <FormField
-                    label="Mã giới thiệu (nếu có)"
-                    value={form.maGioiThieu}
-                    onChange={set('maGioiThieu')}
-                />
 
                 <button className="btn btn-primary" type="submit" disabled={loading}>
                     {loading ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}

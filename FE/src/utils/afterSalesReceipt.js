@@ -8,7 +8,7 @@ export function receiptText(request) {
     `Sản phẩm: ${request.tenSanPham || 'Không chỉ định'}`,
     `Ngày gửi: ${formatDate(request.ngayTao) || 'Không rõ'}`, '',
     'Phiếu xác nhận đã gửi yêu cầu, không phải xác nhận đã duyệt, nhận máy hoặc hoàn tiền.',
-    'Vui lòng mang theo mã yêu cầu khi đến cửa hàng. Hotline: 1800 6868.'].join('\n');
+    'Vui lòng mang theo mã yêu cầu khi đến cửa hàng.'].join('\n');
 }
 export function downloadReceipt(request) {
   const url = URL.createObjectURL(new Blob(['\ufeff', receiptText(request)], {type:'text/plain;charset=utf-8'}));

@@ -50,7 +50,7 @@ export default function ProfilePage() {
         </p>
       )}
       <p className="muted">
-        {profile.email} · Hạng <b>{profile.hangThanhVien}</b> · {profile.diemTichLuy} điểm · Mã giới thiệu: <b>{profile.maGioiThieu}</b>
+        {profile.email} · Hạng <b>{profile.hangThanhVien}</b> · {profile.diemTichLuy} điểm
       </p>
       <p><Link to="/account/addresses">Quản lý địa chỉ giao hàng →</Link></p>
 

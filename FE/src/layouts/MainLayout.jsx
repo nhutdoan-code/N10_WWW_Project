@@ -77,7 +77,6 @@ export default function MainLayout() {
             <li>Giao nhanh toàn quốc</li>
             <li>Đổi trả khi máy lỗi</li>
           </ul>
-          <span className="topbar-hotline"><Icon name="phone" size={14} /> Hotline <b>1800 6868</b></span>
         </div>
       </div>
       <header className={`header no-print ${scrolled ? 'scrolled' : ''}`}>
@@ -217,7 +216,6 @@ export default function MainLayout() {
           </div>
           <div>
             <h4>Liên hệ</h4>
-            <span>Hotline: 1800 6868 (8:00 - 21:00)</span>
             <span>Email: no-reply@phonenest.vn</span>
             <span>Hỏi đáp: dùng khung chat góc phải</span>
           </div>

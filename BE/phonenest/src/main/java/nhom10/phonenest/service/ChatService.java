@@ -457,8 +457,11 @@ public class ChatService {
         boolean timLuaChonKhac = laYeuCauLuaChonKhac(chuanHoaVanBan(cauHoiGoc));
         Set<String> loaiTru = timLuaChonKhac ? daGioiThieu : Set.of();
         String cauHoi = timLuaChonKhac ? (cauHoiTruoc + " " + cauHoiGoc).trim() : cauHoiGoc;
+        // Danh sách sản phẩm chỉ tải từ DB một lần cho mỗi câu hỏi (trước đây bước 5 và bước 7 tải 2 lần).
+        java.util.function.Supplier<List<SanPhamDto>> tatCaSanPham = ghiNho(
+                () -> sanPhamService.list(null, null, null, null, null, false));
         // BƯỚC 5: TÌM SẢN PHẨM CHÍNH XÁC
-        List<SanPhamDto> sanPhamChinhXac = timSanPhamChinhXac(cauHoi);
+        List<SanPhamDto> sanPhamChinhXac = timSanPhamChinhXac(cauHoi, tatCaSanPham);
         if (!sanPhamChinhXac.isEmpty()
                 && sanPhamChinhXac.stream().noneMatch(this::coHang)
                 && laCauHoiTonTaiSanPham(cauHoi)) {
@@ -503,7 +506,7 @@ public class ChatService {
         String brand = detectBrand(cauHoi.toLowerCase(Locale.ROOT));
 
         // BƯỚC 7: KIỂM TRA SẢN PHẨM CÒN HÀNG
-        List<SanPhamDto> tatCaKhaDung = sanPhamService.list(null, null, null, null, null, false)
+        List<SanPhamDto> tatCaKhaDung = tatCaSanPham.get()
                 .stream()
                 .filter(this::coHang)
                 .toList();
@@ -527,7 +530,7 @@ public class ChatService {
             }
             return new ChatDto.Response(
                     "Hiện tại PhoneNest tạm hết hàng các sản phẩm điện thoại trong kho. "
-                            + "Bạn vui lòng quay lại sau ít ngày hoặc liên hệ hotline "
+                            + "Bạn vui lòng quay lại sau ít ngày hoặc nhắn tin tại đây "
                             + "để được hỗ trợ nhé!",
                     List.of(),
                     "OUT_OF_STOCK"
@@ -680,11 +683,27 @@ public class ChatService {
 
     }
 
-    private List<SanPhamDto> timSanPhamChinhXac(String cauHoi) {
+    private static <T> java.util.function.Supplier<T> ghiNho(java.util.function.Supplier<T> nguon) {
+        return new java.util.function.Supplier<>() {
+            private T giaTri;
+            private boolean daTai;
+
+            @Override
+            public T get() {
+                if (!daTai) {
+                    giaTri = nguon.get();
+                    daTai = true;
+                }
+                return giaTri;
+            }
+        };
+    }
+
+    private List<SanPhamDto> timSanPhamChinhXac(String cauHoi, java.util.function.Supplier<List<SanPhamDto>> nguon) {
         String tuKhoa = chuanHoaTuKhoaSanPham(cauHoi);
         if (tuKhoa.isBlank()) return List.of();
 
-        List<SanPhamDto> tatCaSanPham = sanPhamService.list(null, null, null, null, null, false);
+        List<SanPhamDto> tatCaSanPham = nguon.get();
         return tatCaSanPham.stream()
                 .filter(Objects::nonNull)
                 .filter(s -> {
@@ -928,11 +947,16 @@ public class ChatService {
         Map<String, SanPhamDto> kq = new LinkedHashMap<>();
         for (String m : ma) {
             if (m == null || m.isBlank() || loaiTru.contains(m.trim()) || kq.containsKey(m.trim())) continue;
-            try {
-                SanPhamDto sp = sanPhamService.get(m.trim(), false);
-                if (coHang(sp)) kq.put(sp.maSanPham(), sp);
-            } catch (Exception e) {
-                log.debug("Bỏ qua mã sản phẩm AI trả về {}: {}", m, e.getMessage());
+            // Tra repository (tra Optional) thay vi sanPhamService.get: get nem AppException ben trong
+            // @Transactional cua SanPhamService, danh dau rollback-only giao dich chat -> khach nhan loi 500
+            // moi khi AI tra ve ma san pham khong ton tai.
+            Optional<SanPhamDto> sp = sanPhamRepository.findById(m.trim())
+                    .filter(s -> s.getTrangThai() == TrangThaiSanPham.DANG_KINH_DOANH)
+                    .map(SanPhamMapper::toDto);
+            if (sp.isPresent() && coHang(sp.get())) {
+                kq.put(sp.get().maSanPham(), sp.get());
+            } else {
+                log.debug("Bỏ qua mã sản phẩm AI trả về {}", m);
             }
             if (kq.size() >= 3) break;
         }

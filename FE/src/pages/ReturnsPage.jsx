@@ -229,7 +229,6 @@ export default function ReturnsPage() {
     <h2>Đổi trả &amp; bảo hành</h2><p className="muted">Gửi và theo dõi yêu cầu hỗ trợ sau mua hàng.</p>
     <section className="card after-sales-section">
       <div className="row between after-sales-heading"><h3>Tạo yêu cầu mới</h3></div>
-      <div className="as-support"><a href="tel:18006868">Hotline 1800 6868</a></div>
       {success && <div className="as-success" role="status">{success}{receipt && <div className="as-receipt-actions"><button type="button" className="btn" onClick={() => downloadReceipt(receipt)}>Tải phiếu tiếp nhận</button><button type="button" className="btn" onClick={() => {if (!printReceipt(receipt)) toast('Vui lòng cho phép cửa sổ in.', 'error');}}>In / lưu PDF</button></div>}</div>}
       <details key={loai || "initial"} className="as-policy-light"><summary>Xem chính sách hỗ trợ sau mua</summary><ul>{policyLines(loai,policy).map(line => <li key={line}>{line}</li>)}</ul></details>
       {orderError && <p className="as-error" role="alert">Không tải được đơn hàng: {orderError}</p>}
