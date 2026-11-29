@@ -219,10 +219,10 @@ public class VnPayPaymentService {
         }
 
         String requestId;
+        String previousStatus = payment.getTrangThai().name();
         if (retryExistingRequest) {
             requestId = payment.getMaYeuCauHoanVnPay();
         } else {
-            String previousStatus = payment.getTrangThai().name();
             requestId = createRefundRequestId();
             payment.setMaYeuCauHoanVnPay(requestId);
             payment.setMaGiaoDichHoanVnPay(null);
@@ -251,7 +251,7 @@ public class VnPayPaymentService {
                 payment.getNgayYeuCauHoanVnPay(),
                 "Hoan tien don hang " + order.getMaDonHang());
         try {
-            Map<?, ?> response = postRefundRequest(request);
+            Map<?, ?> response = postVnPayRequest(request);
             return applyRefundResponse(payment, requestId, response);
         } catch (RestClientResponseException ex) {
             log.error("VNPay trả HTTP {} khi hoàn giao dịch {} (requestId={})",
@@ -264,7 +264,7 @@ public class VnPayPaymentService {
                         + ex.getStatusCode().value() + ". Kiểm tra cấu hình merchant/API.");
             }
             return refundStatus(payment, "Chưa xác định kết quả yêu cầu hoàn do VNPay trả HTTP "
-                    + ex.getStatusCode().value() + ". Giữ trạng thái đang xử lý để tránh gửi trùng.");
+                    + ex.getStatusCode().value() + ". Giữ nguyên mã yêu cầu để kiểm tra lại với VNPay.");
         } catch (RuntimeException ex) {
             log.error("Không xác định được kết quả hoàn VNPay cho giao dịch {} (requestId={})",
                     payment.getMaGiaoDich(), requestId, ex);
@@ -363,8 +363,8 @@ public class VnPayPaymentService {
         Map<String, String> request = createRefundRequest(
                 payment, requestId, amount, transactionType, createBy, requestDate, orderInfo);
         try {
-            Map<?, ?> response = postRefundRequest(request);
-            if (!isValidRefundResponse(response)
+            Map<?, ?> response = postVnPayRequest(request);
+            if (!isValidProviderResponse(response, "refund")
                     || value(response, "vnp_ResponseId").isBlank()
                     || !tmnCode.equals(value(response, "vnp_TmnCode"))
                     || !payment.getMaGiaoDich().equals(value(response, "vnp_TxnRef"))
@@ -434,7 +434,7 @@ public class VnPayPaymentService {
 
     private VnPayRefundStatusDto applyRefundResponse(
             ThanhToan payment, String requestId, Map<?, ?> response) {
-        if (!isValidRefundResponse(response)
+        if (!isValidProviderResponse(response, "refund")
                 || value(response, "vnp_ResponseId").isBlank()
                 || !tmnCode.equals(value(response, "vnp_TmnCode"))
                 || !payment.getMaGiaoDich().equals(value(response, "vnp_TxnRef"))
@@ -518,7 +518,7 @@ public class VnPayPaymentService {
         return request;
     }
 
-    private Map<?, ?> postRefundRequest(Map<String, String> request) {
+    private Map<?, ?> postVnPayRequest(Map<String, String> request) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(connectTimeoutMs);
         requestFactory.setReadTimeout(readTimeoutMs);
@@ -537,9 +537,9 @@ public class VnPayPaymentService {
         return response;
     }
 
-    private boolean isValidRefundResponse(Map<?, ?> response) {
+    private boolean isValidProviderResponse(Map<?, ?> response, String expectedCommand) {
         String signature = value(response, "vnp_SecureHash");
-        if (signature.isBlank() || !"refund".equals(value(response, "vnp_Command"))) return false;
+        if (signature.isBlank() || !expectedCommand.equals(value(response, "vnp_Command"))) return false;
         String responseData = String.join("|",
                 value(response, "vnp_ResponseId"),
                 value(response, "vnp_Command"),

@@ -294,7 +294,7 @@ export default function AdminReturnsPage() {
       ? `Yêu cầu MoMo hoàn ${money(amount)} về giao dịch gốc? Chỉ ghi nhận thành công khi MoMo xác nhận.`
       : method === 'VNPAY'
         ? retryingVnPay
-          ? `VNPay chưa trả kết quả cuối cho ${money(amount)}. Gửi lại cùng mã yêu cầu để kiểm tra trạng thái?`
+          ? `Gửi lại đúng yêu cầu hoàn ${money(amount)} cũ để VNPay trả trạng thái mới nhất? Mã yêu cầu và số tiền được giữ nguyên để tránh tạo lần hoàn mới.`
           : `Gửi VNPay yêu cầu hoàn ${money(amount)} cho giao dịch gốc?`
         : `Xác nhận đã chuyển thực tế ${money(amount)} qua ${method}?`;
     if (!window.confirm(confirmMessage)) return;
@@ -445,7 +445,7 @@ export default function AdminReturnsPage() {
             {forcedBank?<p><b>Hình thức:</b> Chuyển khoản</p>:<label>Hình thức<select value={refundMethod} disabled={retryingVnPay} onChange={e=>setRefundMethod(e.target.value)}><option value="MOMO">MoMo (tự động)</option>{paymentMethod==='CHUYEN_KHOAN'&&<option value="VNPAY">VNPay (tự động)</option>}<option value="CHUYEN_KHOAN">Chuyển khoản (thủ công)</option><option value="TIEN_MAT">Tiền mặt</option><option value="KHAC">Khác</option></select></label>}
             {!automatic&&<><label>Mã giao dịch *<input maxLength={150} value={refundReference} onChange={e=>setRefundReference(e.target.value)}/></label><label>Thời điểm hoàn thực tế (để trống = hiện tại)<input type="datetime-local" value={refundDate} onChange={e=>setRefundDate(e.target.value)}/></label></>}
             <label>Ghi chú kết quả hoàn tiền *<textarea rows="3" maxLength={500} value={refundNote} onChange={e=>setRefundNote(e.target.value)} placeholder="Ví dụ: Hoàn đủ tiền theo giao dịch, khách xác nhận tài khoản nhận..." /></label>
-            <button className="btn btn-primary" disabled={busy||!workflow||!detail.daNhapKho||(!automatic&&!refundReference.trim())||!refundNote.trim()} onClick={recordRefund}>{busy?'Đang xử lý...':method==='MOMO'?'Hoàn tiền qua MoMo':method==='VNPAY'?(retryingVnPay?'Kiểm tra lại cùng yêu cầu VNPay':'Hoàn tiền qua VNPay'):'Ghi nhận đã hoàn tiền'}</button>{!detail.daNhapKho&&<p className="muted">Cần nhập kho trước khi hoàn tiền.</p>}</>}</section>;
+            <button className="btn btn-primary" disabled={busy||!workflow||!detail.daNhapKho||(!automatic&&!refundReference.trim())||!refundNote.trim()} onClick={recordRefund}>{busy?'Đang xử lý...':method==='MOMO'?'Hoàn tiền qua MoMo':method==='VNPAY'?(retryingVnPay?'Kiểm tra trạng thái hoàn VNPay':'Hoàn tiền qua VNPay'):'Ghi nhận đã hoàn tiền'}</button>{!detail.daNhapKho&&<p className="muted">Cần nhập kho trước khi hoàn tiền.</p>}</>}</section>;
         })()}
         {isOpen&&<section className="as-work-block"><h4>Phản hồi gửi khách hàng</h4>{detail.loai==='BAO_HANH'&&detail.trangThai==='DANG_XU_LY'&&<label>Kết quả bảo hành<select value={warrantyOutcome} onChange={e=>setWarrantyOutcome(e.target.value)}><option value="">Chọn kết quả thực tế</option>{WARRANTY_OPTIONS.map(x=><option key={x} value={x}>{x}</option>)}</select></label>}
           <textarea rows="3" maxLength={500} value={note} onChange={e=>setNote(e.target.value)} placeholder="Nội dung khách hàng sẽ nhìn thấy"/>

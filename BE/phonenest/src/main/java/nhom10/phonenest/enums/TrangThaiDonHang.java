@@ -26,7 +26,7 @@ public enum TrangThaiDonHang {
      * -> DANG_GIAO, DA_HUY
      *
      * DANG_GIAO
-     * -> CHO_KHACH_XAC_NHAN, DA_HUY
+     * -> CHO_KHACH_XAC_NHAN
      *
      * CHO_KHACH_XAC_NHAN
      * -> DA_GIAO
@@ -53,7 +53,7 @@ public enum TrangThaiDonHang {
                     moi == DANG_GIAO || moi == DA_HUY;
 
             case DANG_GIAO ->
-                    moi == CHO_KHACH_XAC_NHAN || moi == DA_HUY;
+                    moi == CHO_KHACH_XAC_NHAN;
 
             case CHO_KHACH_XAC_NHAN ->
                     moi == DA_GIAO;

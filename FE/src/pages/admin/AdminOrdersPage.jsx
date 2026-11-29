@@ -19,7 +19,7 @@ const NEXT = {
   CHO_XAC_NHAN: ['DA_XAC_NHAN', 'DA_HUY'],
   DA_XAC_NHAN: ['DANG_CHUAN_BI', 'DA_HUY'],
   DANG_CHUAN_BI: ['DANG_GIAO', 'DA_HUY'],
-  DANG_GIAO: ['DA_HUY'],
+  DANG_GIAO: [],
   CHO_KHACH_XAC_NHAN: [],
   DA_GIAO: [],
   DA_HUY: [],
@@ -129,7 +129,7 @@ export default function AdminOrdersPage() {
     if (!selected || refundingVnPay) return;
     const retrying = vnPayRefundStatus?.status === 'DANG_HOAN_TIEN';
     const confirmation = retrying
-      ? 'Yêu cầu trước đó chưa có kết quả cuối. Gửi lại cùng mã yêu cầu để VNPay đối soát, không tạo mã hoàn mới?'
+      ? 'Yêu cầu hoàn trước đó chưa có kết quả cuối. Gửi lại đúng yêu cầu cũ để VNPay trả trạng thái mới nhất? Hệ thống giữ nguyên mã yêu cầu, số tiền và nội dung để tránh tạo lần hoàn mới.'
       : `Xác nhận gửi VNPay yêu cầu hoàn ${formatPrice(selected.tongTien)} cho giao dịch này?`;
     if (!window.confirm(confirmation)) return;
     setRefundingVnPay(true);
@@ -781,7 +781,7 @@ export default function AdminOrdersPage() {
                   <button className="btn btn-primary" disabled={refundingVnPay} onClick={refundPendingVnPay}>
                     {refundingVnPay ? 'Đang gửi yêu cầu VNPay...' :
                       vnPayRefundStatus.status === 'DANG_HOAN_TIEN'
-                        ? 'Kiểm tra lại cùng yêu cầu hoàn VNPay'
+                        ? 'Kiểm tra trạng thái hoàn VNPay'
                         : `Gửi yêu cầu hoàn ${formatPrice(selected.tongTien)} qua VNPay`}
                   </button>
                 )}

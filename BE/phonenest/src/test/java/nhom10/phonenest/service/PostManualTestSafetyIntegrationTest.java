@@ -319,6 +319,43 @@ class PostManualTestSafetyIntegrationTest {
                                     == HttpStatus.BAD_REQUEST
                     );
         }
+
+        @Test
+        @DisplayName("Invalid transition: DANG_GIAO cannot be cancelled")
+        void invalidTransitionDangGiaoToDaHuy() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);
+
+            mockFindByIdForUpdate(dh);
+
+            assertThatThrownBy(() ->
+                    donHangService.capNhatTrangThai(
+                            "DH001",
+                            TrangThaiDonHang.DA_HUY
+                    )
+            )
+                    .isInstanceOf(AppException.class)
+                    .matches(e ->
+                            ((AppException) e).getStatus()
+                                    == HttpStatus.BAD_REQUEST
+                    )
+                    .hasMessageContaining("Không thể chuyển trạng thái đơn hàng");
+        }
+
+        @Test
+        @DisplayName("Invalid transition: Admin cancellation is rejected after shipment")
+        void adminCannotCancelDangGiaoOrder() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);
+            mockFindByIdForUpdate(dh);
+
+            assertThatThrownBy(() -> donHangService.huyQuanTri(
+                    "DH001",
+                    new DonHangDto.HuyRequest("Đổi ý, không muốn mua nữa", null)))
+                    .isInstanceOf(AppException.class)
+                    .matches(e -> ((AppException) e).getStatus() == HttpStatus.BAD_REQUEST)
+                    .hasMessageContaining("Không thể hủy đơn ở trạng thái DANG_GIAO");
+
+            verify(huyRepository, never()).save(any());
+        }
     }
 
     @Nested
