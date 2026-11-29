@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AuthContext } from '../../context/AuthContext';
 import useFetch from '../../hooks/useFetch';
@@ -86,8 +86,6 @@ export default function AdminReturnsPage() {
   const { data: summary, loading: summaryLoading, error: summaryError, reload: reloadSummary } = useFetch(() => adminService.afterSalesSummary(), []);
   const { data: assignees, loading: assigneesLoading, error: assigneesError, reload: reloadAssignees } = useFetch(() => adminService.afterSalesAssignees(), []);
   const [requestDetail, setRequestDetail] = useState(null);
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
   const toast = useToast();
   const rows = data?.content || [];
   const pageCount = Math.max(1, Number(data?.totalPages || 1));
@@ -113,9 +111,6 @@ export default function AdminReturnsPage() {
       .then(payload => { if (alive) setInternalNote(payload?.ghiChu || ''); })
       .catch(() => { if (alive) toast('Không tải được ghi chú nội bộ', 'error'); })
       .finally(() => { if (alive) setLoadingInternal(false); });
-    adminService.afterSalesRequest(selected.source, selected.maYeuCau)
-      .then(row => { if (alive) setRequestDetail({ ...row, source: selected.source, loai: row.loai || row.loaiYeuCau }); })
-      .catch(e => { if (alive) toast(errorMessage(e), 'error'); });
     return () => { alive = false; };
   }, [selected]);
   useEffect(() => {
@@ -136,25 +131,8 @@ export default function AdminReturnsPage() {
     setAssigneeId(assignment.maNguoiPhuTrach || '');
     setDueAt(assignment.hanXuLy ? String(assignment.hanXuLy).slice(0, 16) : '');
   }, [workflow]);
-  const refresh = () => {
-    reload();
-    reloadSummary();
-    const current = selected;
-    if (current) {
-      adminService.afterSalesRequest(current.source, current.maYeuCau)
-        .then(row => {
-          const latest = selectedRef.current;
-          if (latest?.source === current.source && latest?.maYeuCau === current.maYeuCau) {
-            setRequestDetail({ ...row, source: current.source, loai: row.loai || row.loaiYeuCau });
-          }
-        })
-        .catch(e => {
-          const latest = selectedRef.current;
-          if (latest?.source === current.source && latest?.maYeuCau === current.maYeuCau) toast(errorMessage(e), 'error');
-        });
-    }
-    setRevision(v => v+1);
-  };
+  // Chi tiết yêu cầu được tải lại trong effect [selected, revision] (có cờ active chống ghi đè khi đổi yêu cầu).
+  const refresh = () => { reload(); reloadSummary(); setRevision(v => v+1); };
   const draftKey = r => `phonenest:after-sales-draft:${user?.maTk}:${r.source}:${r.maYeuCau}`;
   const draftRead = r => { try { return sessionStorage.getItem(draftKey(r)) || ''; } catch { return ''; } };
   const saveDraft = () => { try { sessionStorage.setItem(draftKey(detail),note); toast('Đã lưu nháp trong tab này, chưa gửi khách'); } catch { toast('Không lưu được nháp','error'); } };
@@ -274,7 +252,7 @@ export default function AdminReturnsPage() {
     try {
       await adminService.afterSalesAction(detail.source,detail.maYeuCau,{...decision,note:text,sellable,reason:rejectReason,department,ketQuaXuLy:resultNote.trim() || (decision.action === 'WARRANTY_HANDOVER' ? text : null)});
       resetStepForm(detail);
-      toast('Đã ghi nhận thao tác'); refresh();
+      toast(decision.action === 'RESTOCK' ? (sellable ? 'Đã nhập lại kho bán' : 'Đã ghi nhận hàng trả, không cộng tồn bán') : 'Đã ghi nhận thao tác'); refresh();
       window.dispatchEvent(new Event('phonenest:after-sales-updated'));
     } catch(e) { toast(errorMessage(e),'error'); }
     finally { setBusy(false); }
