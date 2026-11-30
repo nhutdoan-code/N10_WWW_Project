@@ -227,6 +227,65 @@ class PostManualTestSafetyIntegrationTest {
                     .isNotNull();
         }
 
+        private ThanhToan thanhToan(nhom10.phonenest.enums.PhuongThucTt phuongThuc) {
+            ThanhToan p = new ThanhToan();
+            p.setMaThanhToan("TT001");
+            p.setPhuongThuc(phuongThuc);
+            p.setTrangThai(nhom10.phonenest.enums.TrangThaiThanhToan.CHO_THANH_TOAN);
+            p.setSoTien(new BigDecimal("15000000"));
+            return p;
+        }
+
+        @Test
+        @DisplayName("COD: xác nhận đã giao hàng tự ghi nhận đã thu tiền")
+        void codDeliveryMarksPaymentAsPaid() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);
+            ThanhToan cod = thanhToan(nhom10.phonenest.enums.PhuongThucTt.COD);
+            mockFindByIdForUpdate(dh);
+            mockMapper();
+            when(thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(cod));
+
+            donHangService.danhDauDaGiao("DH001");
+
+            assertThat(cod.getTrangThai()).isEqualTo(nhom10.phonenest.enums.TrangThaiThanhToan.DA_THANH_TOAN);
+            assertThat(cod.getNgayThanhToan()).isNotNull();
+            assertThat(cod.getMaGiaoDich()).isEqualTo("COD-TT001");
+            verify(thanhToanRepository).save(cod);
+            verify(nhatKyHoatDongService).ghi(eq(HanhDongAudit.CONFIRM_COD_PAYMENT), eq(LoaiDoiTuongAudit.ORDER), eq("DH001"), anyMap(), anyMap());
+            verify(thongBaoService).gui(eq("KH001"), contains("ghi nhận thanh toán khi nhận hàng"), anyString());
+        }
+
+        @Test
+        @DisplayName("COD lệch số tiền: không tự ghi nhận, để Admin đối soát")
+        void codAmountMismatchIsLeftForManualReconciliation() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);
+            ThanhToan cod = thanhToan(nhom10.phonenest.enums.PhuongThucTt.COD);
+            cod.setSoTien(new BigDecimal("14000000"));
+            mockFindByIdForUpdate(dh);
+            mockMapper();
+            when(thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(cod));
+
+            donHangService.danhDauDaGiao("DH001");
+
+            assertThat(cod.getTrangThai()).isEqualTo(nhom10.phonenest.enums.TrangThaiThanhToan.CHO_THANH_TOAN);
+            verify(thanhToanRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Thanh toán online: giao hàng không đụng tới bản ghi thanh toán")
+        void onlinePaymentIsNotTouchedOnDelivery() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);
+            ThanhToan online = thanhToan(nhom10.phonenest.enums.PhuongThucTt.VI_DIEN_TU);
+            mockFindByIdForUpdate(dh);
+            mockMapper();
+            when(thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(online));
+
+            donHangService.danhDauDaGiao("DH001");
+
+            assertThat(online.getTrangThai()).isEqualTo(nhom10.phonenest.enums.TrangThaiThanhToan.CHO_THANH_TOAN);
+            verify(thanhToanRepository, never()).save(any());
+        }
+
         @Test
         @DisplayName("Invalid transition: Terminal state DA_GIAO cannot change")
         void invalidTransitionTerminalDaGiaoCannotChange() {

@@ -293,7 +293,9 @@ export default function AdminOrdersPage() {
       );
 
       toast(
-        'Đã chuyển đơn sang trạng thái chờ khách hàng xác nhận'
+        updated.phuongThucTt === 'COD' && updated.thanhToan?.trangThai === 'DA_THANH_TOAN'
+          ? 'Đã giao hàng và ghi nhận thu tiền COD'
+          : 'Đã chuyển đơn sang trạng thái chờ khách hàng xác nhận'
       );
 
       if (
@@ -937,6 +939,7 @@ export default function AdminOrdersPage() {
             </b>{' '}
             đã được giao đến khách? Đơn sẽ
             chuyển sang chờ khách xác nhận.
+            {xacNhanGiao.phuongThucTt === 'COD' && ' Đơn COD: hệ thống tự ghi nhận đã thu tiền khi giao hàng.'}
           </p>
 
           <div className="row end">

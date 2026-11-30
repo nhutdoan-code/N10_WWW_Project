@@ -525,7 +525,30 @@ public class DonHangService {
             throw new AppException(HttpStatus.CONFLICT,
                     "Chỉ xác nhận COD chưa thu tiền, đúng số tiền, khi đơn đang giao hoặc đã giao; không xác nhận lại hay xác nhận đơn đã hủy");
         }
-        LocalDateTime now = LocalDateTime.now();
+        ghiNhanThuCod(ma, payment, LocalDateTime.now(), "Quản trị xác nhận thu tiền");
+        thongBaoService.gui(d.getKhachHang().getMaKh(),
+                "PhoneNest đã ghi nhận thu đủ tiền COD cho đơn " + ma + ".",
+                ThongBaoService.linkDonHang(ma));
+        return mapper.toDto(d);
+    }
+
+    /**
+     * COD: giao hàng thành công nghĩa là khách đã trả tiền cho người giao, nên ghi nhận thu tiền
+     * ngay khi đơn được xác nhận đã giao. Chỉ áp dụng khi dữ liệu thanh toán rõ ràng (một bản ghi COD
+     * chưa thu, đúng số tiền); trường hợp khác vẫn để Admin đối soát thủ công.
+     */
+    private boolean tuDongThuCodKhiGiao(DonHang d, LocalDateTime now) {
+        var records = thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc(d.getMaDonHang());
+        ThanhToan payment = OrderPaymentPolicy.effective(records);
+        if (records.size() != 1 || payment == null || payment.getPhuongThuc() != PhuongThucTt.COD
+                || !OrderPaymentPolicy.canConfirmCod(d.getTrangThai(), payment, d.getTongThanhToan())) {
+            return false;
+        }
+        ghiNhanThuCod(d.getMaDonHang(), payment, now, "Tự động khi xác nhận đã giao hàng COD");
+        return true;
+    }
+
+    private void ghiNhanThuCod(String ma, ThanhToan payment, LocalDateTime now, String nguon) {
         payment.setTrangThai(TrangThaiThanhToan.DA_THANH_TOAN);
         payment.setNgayThanhToan(now);
         if (payment.getMaGiaoDich() == null || payment.getMaGiaoDich().isBlank()) {
@@ -537,11 +560,8 @@ public class DonHangService {
                 Map.of("trangThaiThanhToan", TrangThaiThanhToan.CHO_THANH_TOAN.name()),
                 Map.of("trangThaiThanhToan", TrangThaiThanhToan.DA_THANH_TOAN.name(),
                         "soTien", payment.getSoTien(), "maThanhToan", payment.getMaThanhToan(),
-                        "maGiaoDich", payment.getMaGiaoDich(), "ngayThanhToan", now.toString()));
-        thongBaoService.gui(d.getKhachHang().getMaKh(),
-                "PhoneNest đã ghi nhận thu đủ tiền COD cho đơn " + ma + ".",
-                ThongBaoService.linkDonHang(ma));
-        return mapper.toDto(d);
+                        "maGiaoDich", payment.getMaGiaoDich(), "ngayThanhToan", now.toString(),
+                        "nguon", nguon));
     }
 
     public DonHangDto danhDauDaGiao(String ma) {
@@ -573,10 +593,13 @@ public class DonHangService {
                 TrangThaiDonHang.CHO_KHACH_XAC_NHAN
         );
 
+        boolean daThuCod = tuDongThuCodKhiGiao(d, now);
+
         thongBaoService.gui(
                 d.getKhachHang().getMaKh(),
-                "Đơn hàng " + ma
-                        + " đã được giao. Vui lòng xác nhận khi đã nhận hàng; hệ thống tự hoàn thành sau 72 giờ nếu đã thanh toán đủ.",
+                "Đơn hàng " + ma + " đã được giao"
+                        + (daThuCod ? " và PhoneNest đã ghi nhận thanh toán khi nhận hàng (COD)" : "")
+                        + ". Vui lòng xác nhận khi đã nhận hàng; hệ thống tự hoàn thành sau 72 giờ nếu đã thanh toán đủ.",
                 ThongBaoService.linkDonHang(ma)
         );
 
