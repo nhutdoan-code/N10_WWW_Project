@@ -1,16 +1,7 @@
-export const RETURN_ACTIONS = {
-  CHO_DUYET: [['DA_DUYET', 'Duyệt'], ['TU_CHOI', 'Từ chối']],
-  DA_DUYET: [['DANG_XU_LY', 'Bắt đầu xử lý']],
-  DANG_XU_LY: [['HOAN_TAT', 'Hoàn tất']],
-};
 export const STATUS_LABELS = {
-  CHO_DUYET: 'Chờ tiếp nhận', CHO_TIEP_NHAN: 'Chờ tiếp nhận', DA_DUYET: 'Đã duyệt',
-  DANG_KIEM_TRA: 'Đang kiểm tra', DANG_XAC_MINH: 'Đang xác minh',
+  CHO_DUYET: 'Chờ tiếp nhận', CHO_TIEP_NHAN: 'Chờ tiếp nhận', DA_DUYET: 'Chờ nhận máy',
+  DANG_KIEM_TRA: 'Chờ nhận máy', DANG_XAC_MINH: 'Đang xác minh',
   DANG_XU_LY: 'Đang xử lý', HOAN_TAT: 'Hoàn tất', DA_HOAN_TIEN: 'Đã hoàn tiền', TU_CHOI: 'Từ chối',
-};
-export const AFTER_ACTIONS = {
-  CHO_TIEP_NHAN: [['DANG_XU_LY', 'Tiếp nhận'], ['TU_CHOI', 'Từ chối']],
-  DANG_XU_LY: [['HOAN_TAT', 'Hoàn tất'], ['TU_CHOI', 'Từ chối']],
 };
 export const GROUPS = {
   waiting: ['CHO_DUYET', 'CHO_TIEP_NHAN'],
@@ -85,10 +76,74 @@ export function adminRefundMethod(payment, fields = {}) {
   if (payment === 'VI_DIEN_TU') return fields['Hoàn tiền đề nghị'] === 'Chuyển khoản' ? 'CHUYEN_KHOAN' : 'MOMO';
   return null;
 }
-export function canComplete(row, steps = []) {
-  if (row.trangThai !== 'DANG_XU_LY') return false;
-  if (row.source === 'return') return !!row.daNhapKho && (row.loai === 'DOI_HANG' ? steps.includes('EXCHANGE_HANDOVER') : !!row.ngayHoanTien);
-  return row.loai !== 'BAO_HANH' || steps.includes('WARRANTY_HANDOVER');
-}
 export const REJECT_REASONS = ['Quá hạn chính sách','Không đủ điều kiện','Minh chứng không hợp lệ','Sản phẩm không khớp','Khác'];
 export const money = value => `${Number(value || 0).toLocaleString('vi-VN')} ₫`;
+
+const CLOSED = ['HOAN_TAT', 'TU_CHOI', 'DA_HOAN_TIEN'];
+const CUSTOMER_DONE = ['DA_XAC_NHAN', 'TU_DONG_HOAN_TAT'];
+
+/**
+ * Các thao tác Admin được làm ở trạng thái hiện tại (luồng online: duyệt → khách gửi máy về miễn phí →
+ * nhận & kiểm tra → hoàn tiền / gửi máy → khách xác nhận). Nội dung gửi khách do hệ thống tự soạn.
+ * needs: thông tin cần nhập thêm — reason (lý do từ chối), sellable, reference (mã chứng từ), tracking (mã vận đơn),
+ * outcome (kết quả bảo hành), resolution (phương án khiếu nại), reply (nội dung trả lời khách).
+ */
+export function nextActions(d) {
+  if (!d || CLOSED.includes(d.trangThai) || d.trangThaiXacNhanKhach === 'CHO_XAC_NHAN') return [];
+  if (d.trangThaiXacNhanKhach === 'CAN_HO_TRO') return [{ action: 'RESEND_CONFIRMATION', label: 'Trả lời khách và gửi lại xác nhận', tone: 'primary', needs: ['reply'] }];
+  const reject = { action: 'REJECT', label: 'Từ chối', tone: 'danger', needs: ['reason'] };
+  const noDevice = { ...reject, label: 'Từ chối (khách không gửi máy)' };
+  if (d.source === 'return') {
+    const exchange = d.loai === 'DOI_HANG';
+    if (exchange && !d.exchange) return d.trangThai === 'CHO_DUYET' ? [reject] : [];
+    if (d.trangThai === 'CHO_DUYET') return [{ action: 'APPROVE', label: 'Duyệt, hướng dẫn khách gửi máy', tone: 'primary' }, reject];
+    if (!d.daNhapKho && ['DA_DUYET', 'DANG_XU_LY'].includes(d.trangThai)) return [
+      { action: 'RECEIVE', passed: true, label: 'Đã nhận máy, kiểm tra đạt', tone: 'primary', needs: ['sellable'] },
+      { action: 'RECEIVE', passed: false, label: 'Máy không đạt', tone: 'danger', needs: ['reason'] },
+      ...(d.trangThai === 'DA_DUYET' ? [noDevice] : []),
+    ];
+    if (d.trangThai !== 'DANG_XU_LY') return [];
+    if (!exchange) return d.ngayHoanTien ? [] : [{ action: 'REFUND', label: 'Hoàn tiền', tone: 'primary' }];
+    if (Number(d.exchange.difference) > 0 && !d.exchange.paidAt) return [{ action: 'EXCHANGE_PAYMENT', label: `Đã thu chênh lệch ${money(d.exchange.difference)}`, tone: 'primary', needs: ['reference'] }];
+    return d.exchange.handedOver ? [] : [{ action: 'SHIP', label: 'Gửi máy đổi cho khách', tone: 'primary', needs: ['tracking'] }];
+  }
+  if (d.loai === 'BAO_HANH') {
+    if (d.trangThai === 'CHO_TIEP_NHAN') return [{ action: 'APPROVE', label: 'Duyệt, hướng dẫn khách gửi máy', tone: 'primary' }, reject];
+    if (d.trangThai === 'DANG_KIEM_TRA') return [
+      { action: 'RECEIVE', passed: true, label: 'Đã nhận máy, đủ điều kiện bảo hành', tone: 'primary' },
+      { action: 'RECEIVE', passed: false, label: 'Không đủ điều kiện bảo hành', tone: 'danger', needs: ['reason'] },
+      noDevice,
+    ];
+    if (d.trangThai === 'DANG_XU_LY') return [{ action: 'SHIP', label: 'Xử lý xong, gửi trả máy', tone: 'primary', needs: ['outcome', 'tracking'] }];
+    return [];
+  }
+  if (d.trangThai === 'CHO_TIEP_NHAN') return [{ action: 'APPROVE', label: 'Tiếp nhận và xác minh', tone: 'primary' }, reject];
+  if (d.trangThai === 'DANG_XAC_MINH') return [{ action: 'RESOLVE', label: 'Gửi phương án xử lý', tone: 'primary', needs: ['resolution'] }, reject];
+  if (d.trangThai === 'DANG_XU_LY') return [{ action: 'RESOLVE', label: 'Gửi phương án xử lý', tone: 'primary', needs: ['resolution'] }];
+  return [];
+}
+
+/** Thanh tiến trình: [nhãn, đã xong]. */
+export function progressSteps(d, steps = []) {
+  if (!d) return [];
+  const customerDone = CUSTOMER_DONE.includes(d.trangThaiXacNhanKhach) || d.trangThai === 'HOAN_TAT';
+  if (d.source === 'return') {
+    const approved = ['DA_DUYET', 'DANG_XU_LY', 'HOAN_TAT', 'DA_HOAN_TIEN'].includes(d.trangThai);
+    const base = [['Duyệt yêu cầu', approved], ['Nhận và kiểm tra máy', !!d.daNhapKho]];
+    if (d.loai !== 'DOI_HANG') return [...base, ['Hoàn tiền', !!d.ngayHoanTien], ['Khách xác nhận', customerDone]];
+    const ex = d.exchange || {};
+    return [...base, ...(Number(ex.difference) > 0 ? [['Thu chênh lệch', !!ex.paidAt]] : []),
+      ['Gửi máy đổi', !!ex.handedOver || steps.includes('EXCHANGE_HANDOVER')], ['Khách xác nhận', customerDone]];
+  }
+  if (d.loai === 'BAO_HANH') return [
+    ['Duyệt yêu cầu', ['DANG_KIEM_TRA', 'DANG_XU_LY', 'HOAN_TAT'].includes(d.trangThai)],
+    ['Nhận máy', ['DANG_XU_LY', 'HOAN_TAT'].includes(d.trangThai) || steps.includes('WARRANTY_RECEIVE')],
+    ['Gửi trả máy', steps.includes('WARRANTY_HANDOVER') || d.trangThai === 'HOAN_TAT'],
+    ['Khách xác nhận', customerDone],
+  ];
+  return [
+    ['Tiếp nhận', ['DANG_XAC_MINH', 'DANG_XU_LY', 'HOAN_TAT'].includes(d.trangThai)],
+    ['Gửi phương án', !!d.ketQuaXuLy],
+    ['Khách xác nhận', customerDone],
+  ];
+}

@@ -28,23 +28,38 @@ public class AfterSalesCustomerConfirmationService {
     private final ThongBaoService notifications;
     private final ObjectMapper mapper;
 
-    public void request(YeuCauDoiTra request, String message) {
+    /** Số ngày khách có để xác nhận sau khi nhận được máy/tiền. */
+    public static final int CONFIRM_DAYS = 3;
+
+    public void request(YeuCauDoiTra request, String message) { request(request, message, 0); }
+
+    /** {@code shipDays}: thời gian vận chuyển máy tới khách, cộng vào hạn xác nhận để không tự hoàn tất khi máy chưa tới. */
+    public void request(YeuCauDoiTra request, String message, int shipDays) {
+        int days = CONFIRM_DAYS + Math.max(0, shipDays);
         request.setTrangThaiXacNhanKhach(WAITING);
-        request.setHanXacNhanKhach(LocalDateTime.now().plusDays(3));
+        request.setHanXacNhanKhach(LocalDateTime.now().plusDays(days));
         request.setGhiChuXacNhanKhach(null);
         request.setNgayCapNhat(LocalDateTime.now());
-        notifications.gui(request.getDonHang().getKhachHang().getMaKh(), message + " Vui lòng xác nhận tại trang Đổi trả trong 3 ngày.", ThongBaoService.linkYeuCau(request.getMaYeuCau()));
+        notifications.gui(request.getDonHang().getKhachHang().getMaKh(), message + confirmHint(days), ThongBaoService.linkYeuCau(request.getMaYeuCau()));
         log(request.getMaYeuCau(), "CHO_KHACH_XAC_NHAN", message);
     }
 
-    public void request(YeuCauHauMai request, String message) {
+    public void request(YeuCauHauMai request, String message) { request(request, message, 0); }
+
+    public void request(YeuCauHauMai request, String message, int shipDays) {
+        int days = CONFIRM_DAYS + Math.max(0, shipDays);
         request.setTrangThaiXacNhanKhach(WAITING);
-        request.setHanXacNhanKhach(LocalDateTime.now().plusDays(3));
+        request.setHanXacNhanKhach(LocalDateTime.now().plusDays(days));
         request.setGhiChuXacNhanKhach(null);
         request.setNgayCapNhat(LocalDateTime.now());
-        afterHistory(request, message + " Vui lòng xác nhận tại trang Đổi trả trong 3 ngày.");
-        notifications.gui(owner(request), message + " Vui lòng xác nhận tại trang Đổi trả trong 3 ngày.", ThongBaoService.linkYeuCau(request.getMaYeuCau()));
+        String full = message + confirmHint(days);
+        afterHistory(request, full.substring(0, Math.min(500, full.length())));
+        notifications.gui(owner(request), full, ThongBaoService.linkYeuCau(request.getMaYeuCau()));
         log(request.getMaYeuCau(), "CHO_KHACH_XAC_NHAN", message);
+    }
+
+    private static String confirmHint(int days) {
+        return " Vui lòng xác nhận tại mục Hậu mãi khi đã nhận (trong " + days + " ngày).";
     }
 
     public void confirm(String id, String customerId, boolean received, String note) {

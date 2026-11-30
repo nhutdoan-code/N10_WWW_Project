@@ -19,6 +19,7 @@ public class HauMaiController {
     private final HauMaiService service;
     private final nhom10.phonenest.service.AfterSalesCustomerConfirmationService confirmations;
     private final LuuTruAnhService luuTruAnhService;
+    private final nhom10.phonenest.util.AfterSalesShipping shipping;
 
     @PostMapping("/images")
     public Map<String, String> taiAnh(@RequestParam("file") MultipartFile file) {
@@ -39,9 +40,11 @@ public class HauMaiController {
     }
 
     @GetMapping("/policy")
-    public Map<String, Integer> policy() {
+    public Map<String, Object> policy() {
         return Map.of("returnDays", nhom10.phonenest.util.AfterSalesPolicy.RETURN_DAYS,
-                "warrantyMonths", nhom10.phonenest.util.AfterSalesPolicy.WARRANTY_MONTHS);
+                "warrantyMonths", nhom10.phonenest.util.AfterSalesPolicy.WARRANTY_MONTHS,
+                "returnAddress", shipping.returnAddress(),
+                "freeReturnShipping", true);
     }
 
     @GetMapping

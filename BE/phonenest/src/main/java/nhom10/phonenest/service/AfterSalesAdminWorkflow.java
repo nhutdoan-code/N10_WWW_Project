@@ -32,16 +32,14 @@ public class AfterSalesAdminWorkflow {
     private final PhanCongHauMaiRepository assignments;
     private final ThanhToanRepository payments;
     private final AfterSalesCustomerConfirmationService customerConfirmation;
+    private final nhom10.phonenest.util.AfterSalesShipping shipping;
     public static final Set<String> REJECT_REASONS = Set.of("Quá hạn chính sách", "Không đủ điều kiện", "Minh chứng không hợp lệ", "Sản phẩm không khớp", "Khác");
-    /** sellable: chỉ dùng cho RESTOCK — Admin xác nhận hàng trả đủ điều kiện cộng tồn bán (mặc định cách ly). */
-    public record Action(String action, String note, String reason, String department, String status, String ketQuaXuLy, Boolean sellable) {
-        public Action(String action, String note, String reason, String department, String status, String ketQuaXuLy) {
-            this(action, note, reason, department, status, ketQuaXuLy, null);
-        }
-        public Action(String action, String note, String reason, String department, String status) {
-            this(action, note, reason, department, status, null, null);
-        }
-    }
+    /**
+     * passed: kết quả kiểm tra máy nhận về; sellable: máy trả cộng lại tồn bán (mặc định cách ly);
+     * reference: mã vận đơn khi gửi máy, hoặc mã chứng từ khi thu chênh lệch; outcome: kết quả bảo hành.
+     */
+    public record Action(String action, String note, String reason, String ketQuaXuLy,
+                         Boolean passed, Boolean sellable, String reference, String outcome) {}
     public record AssignmentRequest(String maNguoiPhuTrach, LocalDateTime hanXuLy, String ghiChu) {}
     public record Assignment(String maNguoiPhuTrach, String tenNguoiPhuTrach, LocalDateTime hanXuLy) {}
     public record Detail(List<NhatKyHoatDongChiTietDto> timeline, Set<String> steps, String phone,
@@ -168,108 +166,201 @@ public class AfterSalesAdminWorkflow {
                 payment == null || payment.getPhuongThuc() == null ? null : payment.getPhuongThuc().name(), gross, allocated,
                 assignment(source, id), order != null && nhom10.phonenest.util.OrderPaymentPolicy.codPaid(payment, order.getTongThanhToan()));
     }
+    /**
+     * Một thao tác của Admin. Nội dung gửi khách do hệ thống soạn sẵn; {@code note} chỉ là lời nhắn thêm (không bắt buộc),
+     * trừ khi trả lời trực tiếp khách (REPLY / REQUEST_INFO / RESEND_CONFIRMATION).
+     */
     public void execute(String source, String id, Action action) {
         if (action == null || action.action() == null) throw bad("Chọn thao tác");
         boolean ret = isReturn(source);
-        YeuCauDoiTra r = ret ? returns.findByIdForUpdate(id).orElseThrow(this::missing) : null;
-        YeuCauHauMai h = ret ? null : after.findByIdForUpdate(id).orElseThrow(this::missing);
-        String status = ret ? r.getTrangThai().name() : h.getTrangThai().name();
-        if (Set.of("HOAN_TAT", "TU_CHOI").contains(status)) throw bad("Yêu cầu đã đóng");
-        boolean warranty = !ret && h.getLoai() == LoaiHauMai.BAO_HANH;
         String note = Objects.toString(action.note(), "").trim();
-        if (note.length() > 500) throw bad("Phản hồi tối đa 500 ký tự");
-        String event = action.action();
-        var done = steps(history(id));
-        if ("STATUS".equals(event)) {
-            String next = Objects.toString(action.status(), "");
-            if (note.isBlank()) throw bad("Vui lòng ghi chú cho bước chuyển tiếp");
-            if (!ret && "HOAN_TAT".equals(next) && (h.getLoai() == LoaiHauMai.KHIEU_NAI || warranty)) {
-                String outcome = Objects.toString(action.ketQuaXuLy(), "").trim();
-                if (note.isBlank() || outcome.isBlank()) throw bad("Nhập phản hồi khách hàng và kết quả xử lý trước khi yêu cầu xác nhận");
-                if (warranty && !done.contains("WARRANTY_HANDOVER")) throw bad("Cần ghi nhận trả máy bảo hành trước khi yêu cầu khách xác nhận");
-                if (warranty && !nhom10.phonenest.util.WarrantyDevicePolicy.validResolution(note)) throw bad("Chọn kết quả bảo hành và ghi rõ xử lý thực tế");
-                h.setKetQuaXuLy(outcome);
-                customerConfirmation.request(h, "Cửa hàng đã hoàn tất " + (warranty ? "xử lý bảo hành" : "xác minh khiếu nại") + ": " + note);
-                record(id, Map.of("suKien", "CHO_KHACH_XAC_NHAN", "phanHoi", note, "ketQuaXuLy", outcome));
-                return;
+        if (note.length() > NOTE_MAX) throw bad("Lời nhắn tối đa " + NOTE_MAX + " ký tự");
+        if (ret) executeReturn(id, action, note); else executeAfter(id, action, note);
+    }
+
+    private void executeReturn(String id, Action action, String note) {
+        YeuCauDoiTra r = returns.findByIdForUpdate(id).orElseThrow(this::missing);
+        TrangThaiDoiTra status = r.getTrangThai();
+        if (status == TrangThaiDoiTra.HOAN_TAT || status == TrangThaiDoiTra.TU_CHOI) throw bad("Yêu cầu đã đóng");
+        boolean exchange = r.getChiTiet().stream().anyMatch(c -> c.getLoaiYeuCau() == LoaiYeuCauDoiTra.DOI_HANG);
+        boolean received = !r.getChiTiet().isEmpty() && r.getChiTiet().stream().allMatch(ChiTietDoiTra::isDaNhapKho);
+        String customer = r.getDonHang().getKhachHang().getMaKh();
+        switch (action.action()) {
+            case "APPROVE" -> {
+                if (status != TrangThaiDoiTra.CHO_DUYET) throw bad("Chỉ duyệt yêu cầu đang chờ duyệt");
+                returnService.capNhat(id, TrangThaiDoiTra.DA_DUYET,
+                        fit(withNote("Yêu cầu " + id + " đã được duyệt. " + shipping.sendInstruction(id), note)));
+                record(id, event("APPROVE", note));
             }
-            if ("TU_CHOI".equals(next)) {
-                if (!REJECT_REASONS.contains(Objects.toString(action.reason(), "")) || note.isBlank()) throw bad("Chọn lý do từ chối và nhập phản hồi riêng");
-                note = "Từ chối — " + action.reason() + ": " + note;
-                if (note.length() > 500) throw bad("Phản hồi quá dài");
+            case "REJECT" -> {
+                if (status != TrangThaiDoiTra.CHO_DUYET && status != TrangThaiDoiTra.DA_DUYET)
+                    throw bad("Máy đã nhận về: dùng thao tác ghi nhận kết quả kiểm tra máy");
+                returnService.capNhat(id, TrangThaiDoiTra.TU_CHOI, fit(rejectMessage(action.reason(), note, false)));
+                record(id, event("REJECT", note, "lyDo", action.reason()));
             }
-            if (warranty && "HOAN_TAT".equals(next) && !done.contains("WARRANTY_HANDOVER")) throw bad("Cần xác nhận đã trả máy cho khách trước khi hoàn tất");
-            if (ret && "HOAN_TAT".equals(next) && r.getChiTiet().stream().anyMatch(c -> c.getLoaiYeuCau() == LoaiYeuCauDoiTra.DOI_HANG) && !done.contains("EXCHANGE_HANDOVER")) throw bad("Cần xác nhận đã giao máy đổi trước khi hoàn tất");
-            if (ret) {
-                if (!Set.of("DA_DUYET", "DANG_XU_LY", "HOAN_TAT", "TU_CHOI").contains(next)) throw bad("Trạng thái không hợp lệ");
-                returnService.capNhat(id, TrangThaiDoiTra.valueOf(next), note);
-            } else {
-                if (!Set.of("DANG_KIEM_TRA", "DANG_XAC_MINH", "DANG_XU_LY", "HOAN_TAT", "TU_CHOI").contains(next)) throw bad("Trạng thái không hợp lệ");
-                String outcome = Objects.toString(action.ketQuaXuLy(), "").trim();
-                afterService.xuLy(id, new HauMaiDto.XuLyRequest(
-                        TrangThaiHauMai.valueOf(next), note, outcome.isBlank() ? null : outcome));
+            case "RECEIVE" -> {
+                if (received || !(status == TrangThaiDoiTra.DA_DUYET || status == TrangThaiDoiTra.DANG_XU_LY))
+                    throw bad("Chỉ ghi nhận nhận máy cho yêu cầu đã duyệt và chưa nhận máy");
+                if (action.passed() == null) throw bad("Chọn kết quả kiểm tra máy");
+                if (!action.passed()) {
+                    returnService.capNhat(id, TrangThaiDoiTra.TU_CHOI, fit(rejectMessage(action.reason(), note, true)));
+                    record(id, event("RECEIVE_CHECK", note, "dat", false, "lyDo", action.reason()));
+                    return;
+                }
+                if (exchange) returnService.markExchangeInspected(id);
+                returnService.xacNhanNhapKho(id, SecurityUtil.currentUserId(),
+                        note.isBlank() ? "Đã nhận máy, kiểm tra đạt" : note, Boolean.TRUE.equals(action.sellable()));
+                String next;
+                if (!exchange) next = "PhoneNest đang hoàn tiền cho bạn.";
+                else if (r.getTienBu() != null && r.getTienBu().signum() > 0)
+                    next = "Vui lòng thanh toán phần chênh lệch " + money(r.getTienBu()) + " để PhoneNest gửi máy đổi.";
+                else next = "PhoneNest đang chuẩn bị gửi máy đổi cho bạn.";
+                String message = fit(withNote("Đã nhận máy và kiểm tra đạt. " + next, note));
+                if (status == TrangThaiDoiTra.DA_DUYET) returnService.capNhat(id, TrangThaiDoiTra.DANG_XU_LY, message);
+                else { r.setGhiChuXuLy(message); notifications.gui(customer, message, ThongBaoService.linkYeuCau(id)); }
+                record(id, event("RECEIVE_CHECK", note, "dat", true));
             }
-            if (!ret) record(id, Map.of("suKien", "STATUS", "trangThai", next, "phanHoi", note));
-            return;
-        }
-        String customer = ret ? r.getDonHang().getKhachHang().getMaKh() : h.getKhachHang() != null ? h.getKhachHang().getMaKh() : h.getDonHang().getKhachHang().getMaKh();
-        boolean send = false;
-        switch (event) {
-            case "TRIAGE" -> { if (!ret || !"CHO_DUYET".equals(status) || note.isBlank()) throw bad("Chỉ tiếp nhận yêu cầu đang chờ duyệt và cần ghi phản hồi"); send = true; }
-            case "REQUEST_INFO", "REPLY" -> { if (note.isBlank()) throw bad("Vui lòng nhập phản hồi gửi khách"); send = true; }
-            case "TRANSFER" -> { if (!Set.of("Kỹ thuật", "Kho", "Kế toán", "Chăm sóc khách hàng").contains(Objects.toString(action.department(), "")) || note.isBlank()) throw bad("Chọn bộ phận và ghi lý do điều chuyển"); }
-            case "RECEIVE_CHECK" -> {
-                if (!ret || note.isBlank()) throw bad("Cần ghi kết quả kiểm tra máy");
-                boolean exchange = r.getChiTiet().stream().anyMatch(c -> c.getLoaiYeuCau() == LoaiYeuCauDoiTra.DOI_HANG);
-                if (exchange && "CHO_DUYET".equals(status)) returnService.inspectExchange(id);
-                else if (exchange || !Set.of("DA_DUYET", "DANG_XU_LY").contains(status)) throw bad("Không thể kiểm tra ở trạng thái này");
+            case "EXCHANGE_PAYMENT" -> {
+                if (!exchange) throw bad("Chỉ áp dụng cho yêu cầu đổi máy");
+                returnService.recordExchangePayment(id, Objects.toString(action.reference(), "").trim());
+                record(id, event("EXCHANGE_PAYMENT", note, "chungTu", action.reference()));
             }
-            case "RESTOCK" -> { if (!ret || !done.contains("RECEIVE_CHECK") || r.getChiTiet().isEmpty() || r.getChiTiet().stream().anyMatch(c -> c.isDaNhapKho()) || note.isBlank()) throw bad("Cần kiểm tra máy trước khi nhập kho và ghi chú tình trạng"); }
-            case "EXCHANGE_PAYMENT" -> { if (!ret) throw bad("Chỉ áp dụng đổi máy"); returnService.recordExchangePayment(id, note); }
-            case "EXCHANGE_HANDOVER" -> { if (!ret || !"DANG_XU_LY".equals(status) || r.getChiTiet().isEmpty() || r.getChiTiet().stream().anyMatch(c -> !c.isDaNhapKho() || c.getLoaiYeuCau() != LoaiYeuCauDoiTra.DOI_HANG) || note.isBlank()) throw bad("Cần xử lý máy cũ và ghi thông tin máy đã giao đổi"); returnService.handoverExchange(id); }
-            case "WARRANTY_RECEIVE" -> { if (!warranty || !"DANG_XU_LY".equals(status) || note.isBlank()) throw bad("Cần tiếp nhận bảo hành và ghi nhận tình trạng máy"); }
-            case "WARRANTY_REPAIR" -> { if (!warranty || !"DANG_XU_LY".equals(status) || !done.contains("WARRANTY_RECEIVE") || note.isBlank()) throw bad("Cần nhận máy và ghi thông tin sửa chữa"); }
-            case "WARRANTY_HANDOVER" -> { if (!warranty || !"DANG_XU_LY".equals(status) || !done.contains("WARRANTY_REPAIR") || !nhom10.phonenest.util.WarrantyDevicePolicy.validResolution(note)) throw bad("Chọn kết quả bảo hành và ghi rõ xử lý thực tế trước khi bàn giao"); h.setKetQuaXuLy(note); }
-            case "REQUEST_CONFIRMATION" -> {
-                boolean completedWork = ret
-                        ? r.getChiTiet().stream().anyMatch(c -> c.getLoaiYeuCau() == LoaiYeuCauDoiTra.DOI_HANG)
-                            ? done.contains("EXCHANGE_HANDOVER") : r.getNgayHoanTien() != null
-                        : warranty && done.contains("WARRANTY_HANDOVER");
-                if (!completedWork || note.isBlank() || !"DANG_XU_LY".equals(status)) throw bad("Chỉ yêu cầu xác nhận sau khi đã ghi nhận giao máy/hoàn tiền và cần ghi chú");
+            case "SHIP" -> {
+                if (!exchange) throw bad("Yêu cầu trả hàng được hoàn tất bằng thao tác hoàn tiền");
+                returnService.handoverExchange(id);
+                int days = shipping.shipDays(r.getDonHang());
+                String message = fit(withNote("PhoneNest đã gửi máy đổi cho bạn" + tracking(action.reference())
+                        + ", dự kiến nhận trong " + days + " ngày.", note));
+                r.setGhiChuXuLy(message);
+                customerConfirmation.request(r, message, days);
+                record(id, event("EXCHANGE_HANDOVER", note, "maVanDon", action.reference()));
             }
-            case "RESEND_CONFIRMATION" -> { if (note.isBlank() || !"CAN_HO_TRO".equals(ret ? r.getTrangThaiXacNhanKhach() : h.getTrangThaiXacNhanKhach())) throw bad("Chỉ gửi xác nhận lại sau khi khách báo chưa nhận và cần ghi chú"); }
+            case "REPLY", "REQUEST_INFO" -> {
+                String message = reply(action.action(), note);
+                r.setGhiChuXuLy(message); r.setNgayCapNhat(LocalDateTime.now());
+                notifications.gui(customer, message, ThongBaoService.linkYeuCau(id));
+                record(id, Map.of("suKien", action.action(), "phanHoi", message));
+            }
+            case "RESEND_CONFIRMATION" -> {
+                if (note.isBlank() || !"CAN_HO_TRO".equals(r.getTrangThaiXacNhanKhach()))
+                    throw bad("Chỉ gửi lại xác nhận sau khi khách báo chưa nhận và cần ghi nội dung phản hồi");
+                customerConfirmation.request(r, "Cửa hàng phản hồi: " + note, exchange ? shipping.shipDays(r.getDonHang()) : 0);
+                record(id, event("RESEND_CONFIRMATION", note));
+            }
             default -> throw bad("Thao tác không hợp lệ");
         }
-        if (!Set.of("REQUEST_INFO", "REPLY", "TRANSFER").contains(event) && done.contains(event)) throw bad("Bước này đã được ghi nhận");
-        LocalDateTime now = LocalDateTime.now();
-        if (send) {
-            String message = "REQUEST_INFO".equals(event) ? "Cần bổ sung thông tin/ảnh: " + note : note;
-            if (message.length() > 500) throw bad("Phản hồi quá dài");
-            if (ret) r.setGhiChuXuLy(message);
-            else {
-                h.setGhiChuXuLy(message);
-                LichSuHauMai line = new LichSuHauMai(); line.setMaLichSu(IdGenerator.next("LSHM")); line.setYeuCau(h);
-                line.setTrangThai(h.getTrangThai()); line.setGhiChu(message); line.setThoiGian(now); h.getLichSu().add(line);
+    }
+
+    private void executeAfter(String id, Action action, String note) {
+        YeuCauHauMai h = after.findByIdForUpdate(id).orElseThrow(this::missing);
+        TrangThaiHauMai status = h.getTrangThai();
+        if (status == TrangThaiHauMai.HOAN_TAT || status == TrangThaiHauMai.TU_CHOI) throw bad("Yêu cầu đã đóng");
+        boolean warranty = h.getLoai() == LoaiHauMai.BAO_HANH;
+        boolean waiting = AfterSalesCustomerConfirmationService.WAITING.equals(h.getTrangThaiXacNhanKhach());
+        String customer = h.getKhachHang() != null ? h.getKhachHang().getMaKh() : h.getDonHang().getKhachHang().getMaKh();
+        switch (action.action()) {
+            case "APPROVE" -> {
+                if (status != TrangThaiHauMai.CHO_TIEP_NHAN) throw bad("Chỉ duyệt yêu cầu đang chờ tiếp nhận");
+                if (warranty) afterService.xuLy(id, new HauMaiDto.XuLyRequest(TrangThaiHauMai.DANG_KIEM_TRA,
+                        fit(withNote("Yêu cầu bảo hành đã được chấp nhận. " + shipping.sendInstruction(id), note)), null));
+                else afterService.xuLy(id, new HauMaiDto.XuLyRequest(TrangThaiHauMai.DANG_XAC_MINH,
+                        fit(withNote("PhoneNest đã tiếp nhận khiếu nại và đang xác minh, sẽ phản hồi phương án sớm nhất.", note)), null));
+                record(id, event("APPROVE", note));
             }
-            notifications.gui(customer, message, ThongBaoService.linkYeuCau(id));
+            case "REJECT" -> {
+                boolean beforeDevice = status == TrangThaiHauMai.CHO_TIEP_NHAN
+                        || (warranty && status == TrangThaiHauMai.DANG_KIEM_TRA)
+                        || (!warranty && status == TrangThaiHauMai.DANG_XAC_MINH);
+                if (!beforeDevice) throw bad("Không thể từ chối ở bước này");
+                afterService.xuLy(id, new HauMaiDto.XuLyRequest(TrangThaiHauMai.TU_CHOI, fit(rejectMessage(action.reason(), note, false)), null));
+                record(id, event("REJECT", note, "lyDo", action.reason()));
+            }
+            case "RECEIVE" -> {
+                if (!warranty || status != TrangThaiHauMai.DANG_KIEM_TRA) throw bad("Chỉ ghi nhận nhận máy cho bảo hành đã duyệt");
+                if (action.passed() == null) throw bad("Chọn kết quả kiểm tra máy");
+                if (!action.passed()) {
+                    afterService.xuLy(id, new HauMaiDto.XuLyRequest(TrangThaiHauMai.TU_CHOI, fit(rejectMessage(action.reason(), note, true)), null));
+                    record(id, event("WARRANTY_RECEIVE", note, "dat", false, "lyDo", action.reason()));
+                    return;
+                }
+                afterService.xuLy(id, new HauMaiDto.XuLyRequest(TrangThaiHauMai.DANG_XU_LY,
+                        fit(withNote("Đã nhận máy, máy đủ điều kiện bảo hành và đang được xử lý.", note)), null));
+                record(id, event("WARRANTY_RECEIVE", note, "dat", true));
+            }
+            case "SHIP" -> {
+                if (!warranty || status != TrangThaiHauMai.DANG_XU_LY || waiting) throw bad("Chỉ gửi trả máy khi đang xử lý bảo hành");
+                String outcome = Objects.toString(action.outcome(), "").trim();
+                if (!nhom10.phonenest.util.WarrantyDevicePolicy.OUTCOMES.contains(outcome)) throw bad("Chọn kết quả bảo hành");
+                String result = "Kết quả bảo hành: " + outcome + "." + (note.isBlank() ? "" : " " + note);
+                int days = shipping.shipDays(h.getDonHang());
+                String message = fit(result + " PhoneNest đã gửi trả máy cho bạn" + tracking(action.reference())
+                        + ", dự kiến nhận trong " + days + " ngày.");
+                h.setKetQuaXuLy(result); h.setGhiChuXuLy(message);
+                customerConfirmation.request(h, message, days);
+                record(id, event("WARRANTY_HANDOVER", note, "ketQua", outcome, "maVanDon", action.reference()));
+            }
+            case "RESOLVE" -> {
+                if (warranty || waiting || !(status == TrangThaiHauMai.DANG_XAC_MINH || status == TrangThaiHauMai.DANG_XU_LY))
+                    throw bad("Chỉ phản hồi phương án cho khiếu nại đang xác minh");
+                String outcome = Objects.toString(action.ketQuaXuLy(), "").trim();
+                if (outcome.isBlank() || outcome.length() > 400) throw bad("Nhập phương án xử lý gửi khách (tối đa 400 ký tự)");
+                String message = fit("Phương án xử lý khiếu nại: " + outcome);
+                if (status == TrangThaiHauMai.DANG_XAC_MINH)
+                    afterService.xuLy(id, new HauMaiDto.XuLyRequest(TrangThaiHauMai.DANG_XU_LY, message, outcome), false);
+                else { h.setKetQuaXuLy(outcome); h.setGhiChuXuLy(message); }
+                customerConfirmation.request(h, message, 0);
+                record(id, event("CHO_KHACH_XAC_NHAN", note, "ketQuaXuLy", outcome));
+            }
+            case "REPLY", "REQUEST_INFO" -> {
+                String message = reply(action.action(), note);
+                h.setGhiChuXuLy(message); h.setNgayCapNhat(LocalDateTime.now());
+                LichSuHauMai line = new LichSuHauMai(); line.setMaLichSu(IdGenerator.next("LSHM")); line.setYeuCau(h);
+                line.setTrangThai(status); line.setGhiChu(message); line.setThoiGian(LocalDateTime.now()); h.getLichSu().add(line);
+                notifications.gui(customer, message, ThongBaoService.linkYeuCau(id));
+                record(id, Map.of("suKien", action.action(), "phanHoi", message));
+            }
+            case "RESEND_CONFIRMATION" -> {
+                if (note.isBlank() || !"CAN_HO_TRO".equals(h.getTrangThaiXacNhanKhach()))
+                    throw bad("Chỉ gửi lại xác nhận sau khi khách báo chưa nhận và cần ghi nội dung phản hồi");
+                customerConfirmation.request(h, "Cửa hàng phản hồi: " + note, warranty ? shipping.shipDays(h.getDonHang()) : 0);
+                record(id, event("RESEND_CONFIRMATION", note));
+            }
+            default -> throw bad("Thao tác không hợp lệ");
         }
-        if (ret) r.setNgayCapNhat(now); else h.setNgayCapNhat(now);
-        if ("EXCHANGE_HANDOVER".equals(event)) customerConfirmation.request(r, "Cửa hàng đã giao máy đổi. " + note);
-        if ("WARRANTY_HANDOVER".equals(event)) customerConfirmation.request(h, "Cửa hàng đã sửa chữa/thay thế và trả máy bảo hành. " + note);
-        if ("RESTOCK".equals(event)) returnService.xacNhanNhapKho(id, SecurityUtil.currentUserId(), note, Boolean.TRUE.equals(action.sellable()));
-        if ("REQUEST_CONFIRMATION".equals(event)) {
-            if (ret) customerConfirmation.request(r, note);
-            else customerConfirmation.request(h, note);
-        }
-        if ("RESEND_CONFIRMATION".equals(event)) {
-            if (note.isBlank()) throw bad("Ghi chú nội dung xác nhận lại là bắt buộc");
-            if (ret) customerConfirmation.request(r, "Cửa hàng cập nhật việc giao máy/hoàn tiền. " + note);
-            else customerConfirmation.request(h, "Cửa hàng cập nhật kết quả xử lý. " + note);
-        }
-        Map<String,Object> data = new LinkedHashMap<>(); data.put("suKien", event);
-        data.put(send ? "phanHoi" : "ghiNhan", note);
-        if ("TRANSFER".equals(event)) data.put("boPhan", action.department());
-        if (!"RESTOCK".equals(event)) record(id, data);
+    }
+
+    private static final int NOTE_MAX = 200;
+    private static final int MESSAGE_MAX = 500;
+
+    private String rejectMessage(String reason, String note, boolean deviceReceived) {
+        if (!REJECT_REASONS.contains(Objects.toString(reason, ""))) throw bad("Chọn lý do từ chối");
+        String text = "Từ chối: " + reason + "." + (note.isBlank() ? "" : " " + note);
+        return deviceReceived ? text + " PhoneNest sẽ gửi trả máy về địa chỉ nhận hàng của bạn, miễn phí." : text;
+    }
+    private String reply(String action, String note) {
+        if (note.isBlank()) throw bad("Vui lòng nhập nội dung gửi khách");
+        return fit("REQUEST_INFO".equals(action) ? "Cần bổ sung thông tin/ảnh: " + note : note);
+    }
+    private static String withNote(String message, String note) {
+        return note.isBlank() ? message : message + " Lời nhắn: " + note;
+    }
+    private static String fit(String message) {
+        return message.length() <= MESSAGE_MAX ? message : message.substring(0, MESSAGE_MAX - 1) + "…";
+    }
+    private static String tracking(String reference) {
+        String code = Objects.toString(reference, "").trim();
+        return code.isBlank() ? "" : " (mã vận đơn " + code + ")";
+    }
+    private static String money(java.math.BigDecimal value) {
+        return String.format(Locale.forLanguageTag("vi-VN"), "%,d ₫", value.setScale(0, java.math.RoundingMode.HALF_UP).longValue());
+    }
+    private static Map<String, Object> event(String name, String note, Object... extra) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("suKien", name);
+        if (!note.isBlank()) data.put("ghiNhan", note);
+        for (int i = 0; i + 1 < extra.length; i += 2)
+            if (extra[i + 1] != null && !"".equals(extra[i + 1])) data.put((String) extra[i], extra[i + 1]);
+        return data;
     }
     public DoiTraDto restock(String id, String admin, String note) {
         return restock(id, admin, note, false);

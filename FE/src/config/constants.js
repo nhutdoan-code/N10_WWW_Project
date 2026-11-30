@@ -65,12 +65,12 @@ export const PRODUCT_STATUS = {
 
 export const RETURN_STATUS = {
   CHO_DUYET: 'Chờ tiếp nhận',
-  DA_DUYET: 'Đã duyệt',
+  DA_DUYET: 'Chờ nhận máy',
   TU_CHOI: 'Từ chối',
   DANG_XU_LY: 'Đang xử lý',
   HOAN_TAT: 'Hoàn tất',
   CHO_TIEP_NHAN: 'Chờ tiếp nhận',
-  DANG_KIEM_TRA: 'Đang kiểm tra',
+  DANG_KIEM_TRA: 'Chờ nhận máy',
   DANG_XAC_MINH: 'Đang xác minh',
   DA_HOAN_TIEN: 'Đã hoàn tiền',
 };

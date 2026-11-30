@@ -108,6 +108,11 @@ public class HauMaiService {
     }
 
     public HauMaiDto xuLy(String ma, HauMaiDto.XuLyRequest req) {
+        return xuLy(ma, req, true);
+    }
+
+    /** {@code thongBao=false}: bên gọi tự gửi thông báo (ví dụ kèm yêu cầu khách xác nhận) để khách không nhận hai tin. */
+    public HauMaiDto xuLy(String ma, HauMaiDto.XuLyRequest req, boolean thongBao) {
         YeuCauHauMai y = yeuCauRepo.findByIdForUpdate(ma)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu"));
         if (!y.getTrangThai().coTheChuyenSang(y.getLoai(), req.trangThai())) {
@@ -128,14 +133,15 @@ public class HauMaiService {
         LocalDateTime now = LocalDateTime.now();
         y.setTrangThai(req.trangThai());
         y.setGhiChuXuLy(ghiChu);
-        if (req.trangThai() == TrangThaiHauMai.HOAN_TAT || req.trangThai() == TrangThaiHauMai.TU_CHOI) {
+        if (req.trangThai() == TrangThaiHauMai.HOAN_TAT || req.trangThai() == TrangThaiHauMai.TU_CHOI
+                || (ketQua != null && !ketQua.isEmpty())) {
             y.setKetQuaXuLy(ketQua);
         }
         y.setNgayCapNhat(now);
         themLichSu(y, req.trangThai(), ghiChu, now);
-        thongBaoService.gui(owner(y).getMaKh(),
+        if (thongBao) thongBaoService.gui(owner(y).getMaKh(),
                 "Yêu cầu " + tenLoai(y.getLoai()) + " " + y.getMaYeuCau() + ": "
-                        + tenTrangThai(y.getLoai(), req.trangThai()),
+                        + tenTrangThai(y.getLoai(), req.trangThai()) + ". " + ghiChu,
                 ThongBaoService.linkYeuCau(y.getMaYeuCau()));
         return toDto(y);
     }
@@ -172,7 +178,7 @@ public class HauMaiService {
     private String tenTrangThai(LoaiHauMai loai, TrangThaiHauMai trangThai) {
         return switch (trangThai) {
             case CHO_TIEP_NHAN -> "đang chờ tiếp nhận";
-            case DANG_KIEM_TRA -> "đang kiểm tra bảo hành";
+            case DANG_KIEM_TRA -> "đã duyệt, chờ nhận máy";
             case DANG_XAC_MINH -> "đang xác minh khiếu nại";
             case DANG_XU_LY -> loai == LoaiHauMai.BAO_HANH
                     ? "đang sửa chữa" : "đang thực hiện hướng giải quyết";

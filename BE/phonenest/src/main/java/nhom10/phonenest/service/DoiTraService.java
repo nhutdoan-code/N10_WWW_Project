@@ -197,10 +197,12 @@ public class DoiTraService {
         // 2B.7E: khoa + nap lai (KhoaYeuCauDoiTraRepository) -> hai Admin khong cung hoan tat
         YeuCauDoiTra yeuCau = repo.findByIdForUpdate(ma)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu"));
+        // Luồng online: CHO_DUYET -> DA_DUYET (chờ khách gửi máy về) -> DANG_XU_LY (đã nhận, kiểm tra đạt) -> HOAN_TAT.
+        // Được từ chối khi chưa nhận máy hoặc máy nhận về không đạt, miễn là chưa nhập kho / hoàn tiền / thu tiền / giao máy đổi.
         boolean hopLe = switch (yeuCau.getTrangThai()) {
             case CHO_DUYET -> moi == TrangThaiDoiTra.DA_DUYET || moi == TrangThaiDoiTra.TU_CHOI;
-            case DA_DUYET -> moi == TrangThaiDoiTra.DANG_XU_LY || moi == TrangThaiDoiTra.HOAN_TAT || (isExchange(yeuCau) && moi == TrangThaiDoiTra.TU_CHOI);
-            case DANG_XU_LY -> moi == TrangThaiDoiTra.HOAN_TAT || (isExchange(yeuCau) && moi == TrangThaiDoiTra.TU_CHOI);
+            case DA_DUYET -> moi == TrangThaiDoiTra.DANG_XU_LY || moi == TrangThaiDoiTra.HOAN_TAT || moi == TrangThaiDoiTra.TU_CHOI;
+            case DANG_XU_LY -> moi == TrangThaiDoiTra.HOAN_TAT || moi == TrangThaiDoiTra.TU_CHOI;
             default -> false;
         };
         if (!hopLe) throw new AppException(HttpStatus.BAD_REQUEST, "Không thể chuyển trạng thái này");
@@ -214,9 +216,13 @@ public class DoiTraService {
         }
         Map<String, Object> truoc = snapshot(yeuCau);
         if (isExchange(yeuCau) && moi == TrangThaiDoiTra.DA_DUYET) approveExchange(yeuCau);
+        if (moi == TrangThaiDoiTra.TU_CHOI && yeuCau.getTrangThai() != TrangThaiDoiTra.CHO_DUYET) {
+            if (yeuCau.isDaGiaoMayDoi() || yeuCau.getNgayThuChenhLech() != null || yeuCau.getNgayHoanTien() != null
+                    || "DANG_HOAN_TIEN".equals(yeuCau.getTrangThaiHoanVnPay())
+                    || yeuCau.getChiTiet().stream().anyMatch(ChiTietDoiTra::isDaNhapKho))
+                throw new AppException(HttpStatus.CONFLICT, "Đã xử lý hàng trả hoặc đã thu/hoàn tiền; cần đối soát thủ công, không thể từ chối tự động");
+        }
         if (isExchange(yeuCau) && moi == TrangThaiDoiTra.TU_CHOI && yeuCau.getTrangThai() != TrangThaiDoiTra.CHO_DUYET) {
-            if (yeuCau.isDaGiaoMayDoi() || yeuCau.getNgayThuChenhLech() != null || yeuCau.getChiTiet().stream().anyMatch(ChiTietDoiTra::isDaNhapKho))
-                throw new AppException(HttpStatus.CONFLICT, "Đã xử lý hàng trả hoặc đã thu tiền; cần đối soát thủ công, không thể từ chối tự động");
             if (yeuCau.getMaPhienBanDoi() != null) {
                 var target = phienBanRepo.findByIdForUpdate(yeuCau.getMaPhienBanDoi())
                         .orElseThrow(() -> new AppException(HttpStatus.CONFLICT, "Không tìm thấy phiên bản đã giữ"));
@@ -241,8 +247,10 @@ public class DoiTraService {
         yeuCau.setTrangThai(moi);
         yeuCau.setNgayCapNhat(java.time.LocalDateTime.now());
         if (ghiChu != null && !ghiChu.isEmpty()) yeuCau.setGhiChuXuLy(ghiChu);
+        // Một thông báo duy nhất: trạng thái mới + nội dung gửi khách (nếu có).
         thongBao.gui(yeuCau.getDonHang().getKhachHang().getMaKh(),
-                "Yêu cầu đổi trả đơn " + yeuCau.getDonHang().getMaDonHang() + ": " + nhom10.phonenest.util.AfterSalesStatusLabel.label(moi.name()),
+                "Yêu cầu đổi trả đơn " + yeuCau.getDonHang().getMaDonHang() + ": " + nhom10.phonenest.util.AfterSalesStatusLabel.label(moi.name())
+                        + (ghiChu == null || ghiChu.isEmpty() ? "" : ". " + ghiChu),
                 ThongBaoService.linkYeuCau(yeuCau.getMaYeuCau()));
         nhatKyHoatDongService.ghi(HanhDongAudit.CHANGE_RETURN_STATUS,
                 LoaiDoiTuongAudit.RETURN, ma, truoc, snapshot(yeuCau));
@@ -284,15 +292,18 @@ public class DoiTraService {
     private boolean isExchange(YeuCauDoiTra y) {
         return y.getChiTiet().stream().anyMatch(c -> c.getLoaiYeuCau() == LoaiYeuCauDoiTra.DOI_HANG);
     }
-    public void inspectExchange(String ma) {
+    /** Ghi nhận máy cũ đã về và kiểm tra đạt (luồng online: sau khi duyệt và khách gửi máy về). */
+    public void markExchangeInspected(String ma) {
         var y = repo.findByIdForUpdate(ma).orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu"));
-        if (!isExchange(y) || y.getTrangThai() != TrangThaiDoiTra.CHO_DUYET || y.getMaPhienBanDoi() == null || y.isDaKiemTraDoi())
-            throw new AppException(HttpStatus.CONFLICT, "Không thể xác nhận kiểm tra yêu cầu đổi này");
+        if (!isExchange(y) || y.getMaPhienBanDoi() == null
+                || (y.getTrangThai() != TrangThaiDoiTra.DA_DUYET && y.getTrangThai() != TrangThaiDoiTra.DANG_XU_LY))
+            throw new AppException(HttpStatus.CONFLICT, "Không thể ghi nhận kiểm tra máy cho yêu cầu đổi này");
         y.setDaKiemTraDoi(true);
     }
+    /** Duyệt đổi máy: giữ tồn máy đổi ngay khi duyệt để khách yên tâm gửi máy cũ về. */
     private void approveExchange(YeuCauDoiTra y) {
-        if (!y.isDaKiemTraDoi() || y.getMaPhienBanDoi() == null || y.getChiTiet().size() != 1)
-            throw new AppException(HttpStatus.CONFLICT, "Cần nhận và kiểm tra máy cũ trước khi duyệt; yêu cầu cũ chưa có phương án đổi cần tạo lại");
+        if (y.getMaPhienBanDoi() == null || y.getChiTiet().size() != 1)
+            throw new AppException(HttpStatus.CONFLICT, "Yêu cầu cũ chưa có phương án đổi, cần tạo lại yêu cầu");
         var originalPayment = nhom10.phonenest.util.OrderPaymentPolicy.effective(
                 thanhToanRepo.findByDonHangMaDonHangOrderByNgayTaoDesc(y.getDonHang().getMaDonHang()));
         if (originalPayment == null || originalPayment.getTrangThai() != TrangThaiThanhToan.DA_THANH_TOAN
@@ -335,9 +346,9 @@ public class DoiTraService {
         if (y.getChiTiet().isEmpty() || y.getChiTiet().stream().anyMatch(ChiTietDoiTra::isDaNhapKho)) {
             throw new AppException(HttpStatus.CONFLICT, "Yêu cầu đã được nhập kho hoặc không có sản phẩm");
         }
-        if (isExchange(y) && (y.getMaPhienBanDoi() == null || !y.isDaKiemTraDoi() || y.getTienBu() == null
-                || (y.getTienBu().signum() > 0 && y.getNgayThuChenhLech() == null)))
-            throw new AppException(HttpStatus.CONFLICT, "Cần duyệt phương án và thu đủ chênh lệch (nếu có) trước khi xử lý hàng trả");
+        // Máy cũ được nhận về trước, thu chênh lệch sau (khách online không thể trả tiền tại quầy lúc gửi máy).
+        if (isExchange(y) && (y.getMaPhienBanDoi() == null || y.getTienBu() == null))
+            throw new AppException(HttpStatus.CONFLICT, "Yêu cầu đổi chưa có phương án đổi; cần tạo lại yêu cầu");
         // Only inspect structured header; customer free-text description must not override condition.
         String header = Objects.toString(y.getLyDoChung(), "").split("\\r?\\nMô tả chi tiết: ", 2)[0];
         boolean unsafe = header.lines().anyMatch(l -> Set.of("Lý do: Máy lỗi", "Lý do: Giao sai hàng", "Tình trạng máy: Có lỗi").contains(l.strip()));
