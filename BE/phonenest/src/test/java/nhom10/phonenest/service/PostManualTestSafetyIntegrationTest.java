@@ -256,6 +256,63 @@ class PostManualTestSafetyIntegrationTest {
         }
 
         @Test
+        @DisplayName("COD: khách xác nhận đã nhận hàng thì cũng ghi nhận đã thu tiền")
+        void codCustomerConfirmationMarksPaymentAsPaid() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.CHO_KHACH_XAC_NHAN);
+            ThanhToan cod = thanhToan(nhom10.phonenest.enums.PhuongThucTt.COD);
+            mockFindByIdForUpdate(dh);
+            mockMapper();
+            when(thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(cod));
+
+            donHangService.khachXacNhanDaNhan("KH001", "DH001");
+
+            assertThat(dh.getTrangThai()).isEqualTo(TrangThaiDonHang.DA_GIAO);
+            assertThat(cod.getTrangThai()).isEqualTo(nhom10.phonenest.enums.TrangThaiThanhToan.DA_THANH_TOAN);
+        }
+
+        @Test
+        @DisplayName("COD chưa ghi nhận thu tiền vẫn được tự hoàn thành sau 72 giờ (tác vụ nền)")
+        void codUnpaidDeliveredOrderAutoCompletes() {
+            SecurityContextHolder.clearContext();
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.CHO_KHACH_XAC_NHAN);
+            dh.setNgayGiao(java.time.LocalDateTime.now().minusDays(4));
+            ThanhToan cod = thanhToan(nhom10.phonenest.enums.PhuongThucTt.COD);
+            mockFindByIdForUpdate(dh);
+            when(thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(cod));
+
+            assertThat(donHangService.tuDongHoanThanh("DH001")).isTrue();
+
+            assertThat(dh.getTrangThai()).isEqualTo(TrangThaiDonHang.DA_GIAO);
+            assertThat(cod.getTrangThai()).isEqualTo(nhom10.phonenest.enums.TrangThaiThanhToan.DA_THANH_TOAN);
+            verify(nhatKyHoatDongService, never()).ghi(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Đối soát: đơn COD đã hoàn thành từ trước nhưng còn 'chưa thu tiền' được ghi nhận")
+        void legacyCompletedCodOrderIsReconciled() {
+            SecurityContextHolder.clearContext();
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DA_GIAO);
+            ThanhToan cod = thanhToan(nhom10.phonenest.enums.PhuongThucTt.COD);
+            mockFindByIdForUpdate(dh);
+            when(thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(cod));
+
+            assertThat(donHangService.doiSoatCodDaGiao("DH001")).isTrue();
+
+            assertThat(cod.getTrangThai()).isEqualTo(nhom10.phonenest.enums.TrangThaiThanhToan.DA_THANH_TOAN);
+            assertThat(cod.getMaGiaoDich()).isEqualTo("COD-TT001");
+            assertThat(dh.getTrangThai()).isEqualTo(TrangThaiDonHang.DA_GIAO);
+        }
+
+        @Test
+        @DisplayName("Đối soát bỏ qua đơn chưa giao")
+        void reconciliationSkipsUndeliveredOrder() {
+            DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);
+            mockFindByIdForUpdate(dh);
+            assertThat(donHangService.doiSoatCodDaGiao("DH001")).isFalse();
+            verify(thanhToanRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("COD lệch số tiền: không tự ghi nhận, để Admin đối soát")
         void codAmountMismatchIsLeftForManualReconciliation() {
             DonHang dh = taoDonHangMau(TrangThaiDonHang.DANG_GIAO);

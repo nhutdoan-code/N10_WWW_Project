@@ -146,4 +146,20 @@ class SearchAdminRepositoryQueryTest {
             em.close();
         }
     }
+
+    @Test
+    @DisplayName("ThanhToanRepository.findDonCodDaGiaoChuaThu JPQL query must compile against ThanhToan, DonHang metamodels")
+    void shouldValidateCodReconciliationQuery() throws Exception {
+        Method method = ThanhToanRepository.class.getMethod("findDonCodDaGiaoChuaThu");
+        Query queryAnn = method.getAnnotation(Query.class);
+        assertThat(queryAnn).isNotNull();
+
+        EntityManager em = entityManagerFactory.createEntityManager();
+        try {
+            assertThatCode(() -> em.createQuery(queryAnn.value()))
+                    .doesNotThrowAnyException();
+        } finally {
+            em.close();
+        }
+    }
 }

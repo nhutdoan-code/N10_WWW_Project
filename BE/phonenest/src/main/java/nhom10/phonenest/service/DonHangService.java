@@ -556,6 +556,8 @@ public class DonHangService {
             payment.setMaGiaoDich("COD-" + payment.getMaThanhToan());
         }
         thanhToanRepository.save(payment);
+        // Nhật ký quản trị cần người thực hiện; tác vụ nền (scheduler) không có, mã đối soát COD-... trên thanh toán vẫn lưu vết.
+        if (SecurityUtil.currentUserIdOrNull() == null) return;
         nhatKyHoatDongService.ghi(HanhDongAudit.CONFIRM_COD_PAYMENT, LoaiDoiTuongAudit.ORDER, ma,
                 Map.of("trangThaiThanhToan", TrangThaiThanhToan.CHO_THANH_TOAN.name()),
                 Map.of("trangThaiThanhToan", TrangThaiThanhToan.DA_THANH_TOAN.name(),
@@ -623,8 +625,23 @@ public class DonHangService {
             );
         }
 
-        hoanThanhDon(d, LocalDateTime.now(), maKh);
+        LocalDateTime now = LocalDateTime.now();
+        // Khách đã nhận hàng COD nghĩa là đã trả tiền cho người giao.
+        tuDongThuCodKhiGiao(d, now);
+        hoanThanhDon(d, now, maKh);
         return mapper.toDto(d);
+    }
+
+    /**
+     * Đối soát đơn COD đã giao nhưng chưa ghi nhận thu tiền (đơn giao trước khi có tính năng tự ghi nhận,
+     * hoặc dữ liệu cũ). Gọi từ scheduler, mỗi đơn một transaction và cùng khóa đơn với thao tác thủ công.
+     */
+    public boolean doiSoatCodDaGiao(String ma) {
+        DonHang d = donHangRepository.findByIdForUpdate(ma).orElse(null);
+        if (d == null || (d.getTrangThai() != TrangThaiDonHang.CHO_KHACH_XAC_NHAN && d.getTrangThai() != TrangThaiDonHang.DA_GIAO)) {
+            return false;
+        }
+        return tuDongThuCodKhiGiao(d, LocalDateTime.now());
     }
 
     /** Được gọi từ scheduler (qua Spring proxy), cùng khóa đơn với xác nhận thủ công. */
@@ -636,7 +653,8 @@ public class DonHangService {
                 || d.getNgayGiao().isAfter(now.minusHours(AUTO_COMPLETE_HOURS))) {
             return false;
         }
-        // Kiểm tra lại dưới khóa đơn; không suy ra đã trả tiền từ trạng thái giao hàng.
+        // COD: đã giao = đã thu tiền. Online: kiểm tra lại dưới khóa đơn, không suy ra từ trạng thái giao hàng.
+        tuDongThuCodKhiGiao(d, now);
         ThanhToan payment = OrderPaymentPolicy.effective(
                 thanhToanRepository.findByDonHangMaDonHangOrderByNgayTaoDesc(ma));
         if (!OrderPaymentPolicy.canAutoComplete(payment, d.getTongThanhToan())) {

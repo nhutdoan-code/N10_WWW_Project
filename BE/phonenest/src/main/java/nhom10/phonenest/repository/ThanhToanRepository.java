@@ -15,6 +15,12 @@ public interface ThanhToanRepository extends JpaRepository<ThanhToan, String>, K
 
     Optional<ThanhToan> findByMaGiaoDich(String maGiaoDich);
 
+    /** Đơn COD đã giao (hoặc chờ khách xác nhận) nhưng thanh toán vẫn chưa ghi nhận thu tiền. */
+    @Query("select distinct t.donHang.maDonHang from ThanhToan t where t.phuongThuc = nhom10.phonenest.enums.PhuongThucTt.COD"
+            + " and t.trangThai = nhom10.phonenest.enums.TrangThaiThanhToan.CHO_THANH_TOAN and t.ngayThanhToan is null"
+            + " and t.donHang.trangThai in (nhom10.phonenest.enums.TrangThaiDonHang.CHO_KHACH_XAC_NHAN, nhom10.phonenest.enums.TrangThaiDonHang.DA_GIAO)")
+    List<String> findDonCodDaGiaoChuaThu();
+
     // 2B.7E: findByMaGiaoDichForUpdate nam o KhoaThanhToanRepository (khoa + nap lai). Ban @Lock cu tra ve
     // ban ghi da nap truoc do (paymentRef) voi trang thai cu -> IPN that bai den sau co the ghi de DA_THANH_TOAN.
 }
