@@ -399,7 +399,8 @@ public class ChatService {
 
     /** Dữ liệu dùng chung cho mọi lần gọi AI của một câu hỏi. */
     private record AiCallContext(List<Message> messages, List<SanPhamDto> ungVien, Set<String> loaiTru,
-                                 List<SanPhamDto> sanPhamQuanTam, List<SanPhamDto> tatCaKhaDung, String cauHoiGoc) {
+                                 List<SanPhamDto> sanPhamQuanTam, List<SanPhamDto> tatCaKhaDung, String cauHoiGoc,
+                                 int soSanPhamToiDa) {
     }
 
     private static final String NHAC_TIENG_VIET =
@@ -486,7 +487,7 @@ public class ChatService {
         String phanLoai = kq.phanLoai() == null ? "" : kq.phanLoai().trim().toUpperCase(Locale.ROOT);
         boolean khongTuVan = phanLoai.equals("NGOAI_PHAM_VI") || phanLoai.equals("CAN_LAM_RO");
 
-        List<SanPhamDto> sanPhamDuocChon = khongTuVan ? List.of() : sanPhamGoiY(kq.maSanPham(), ctx.ungVien());
+        List<SanPhamDto> sanPhamDuocChon = khongTuVan ? List.of() : sanPhamGoiY(kq.maSanPham(), ctx.ungVien(), ctx.soSanPhamToiDa());
 
         if (!khongTuVan && sanPhamDuocChon.isEmpty() && productTools != null) {
             sanPhamDuocChon = sanPhamXacMinh(kq.maSanPham(), ctx.loaiTru());
@@ -505,7 +506,7 @@ public class ChatService {
         }
 
         if (!khongTuVan && sanPhamDuocChon.isEmpty() && !ctx.ungVien().isEmpty()) {
-            sanPhamDuocChon = ctx.ungVien().stream().limit(3).toList();
+            sanPhamDuocChon = ctx.ungVien().stream().limit(ctx.soSanPhamToiDa()).toList();
         }
 
         String modeTraVe = phanLoai.equals("NGOAI_PHAM_VI") ? "OUT_OF_SCOPE"
@@ -621,7 +622,11 @@ public class ChatService {
         java.util.function.Supplier<List<SanPhamDto>> tatCaSanPham = ghiNho(
                 () -> sanPhamService.list(null, null, null, null, null, false));
         // BƯỚC 5: TÌM SẢN PHẨM CHÍNH XÁC
-        List<SanPhamDto> sanPhamChinhXac = timSanPhamChinhXac(cauHoi, tatCaSanPham);
+        // Khách gọi đích danh máy ("thông tin chi tiết Vivo V40 5G") hay hỏi một dòng máy ("các dòng Galaxy S")?
+        ChatProductFocus.KetQua trongTam = timLuaChonKhac ? null : ChatProductFocus.xacDinh(cauHoiGoc, tatCaSanPham.get());
+        boolean hoiDichDanh = trongTam != null && trongTam.loai() == ChatProductFocus.Loai.SAN_PHAM;
+        boolean hoiTheoDong = trongTam != null && trongTam.loai() == ChatProductFocus.Loai.DONG;
+        List<SanPhamDto> sanPhamChinhXac = hoiDichDanh ? trongTam.sanPham() : timSanPhamChinhXac(cauHoi, tatCaSanPham);
         // Sản phẩm đang trao đổi (lượt tư vấn gần nhất): để "nó", "máy này"... luôn trỏ đúng máy,
         // kể cả khi tìm kiếm theo câu hỏi hiện tại ("nó có màu gì") không ra sản phẩm đó.
         List<SanPhamDto> sanPhamNguCanh = timLuaChonKhac ? List.of() : sanPhamDangTraoDoi(history, tatCaSanPham);
@@ -731,6 +736,31 @@ public class ChatService {
             ungVien.forEach(s -> gop.putIfAbsent(s.maSanPham(), s));
             ungVien = gop.values().stream().limit(10).toList();
         }
+        // Tập trung đúng máy / đúng dòng khách nêu: không chèn máy khác vào cho đủ số lượng.
+        List<SanPhamDto> sanPhamTrongTam = List.of();
+        if (hoiDichDanh) {
+            sanPhamTrongTam = trongTam.sanPham().stream().filter(this::coHang).toList();
+            if (!sanPhamTrongTam.isEmpty()) {
+                ungVien = sanPhamTrongTam;
+            }
+        } else if (hoiTheoDong) {
+            sanPhamTrongTam = trongTam.sanPham().stream()
+                    .filter(this::coHang)
+                    .filter(s -> !dieuKienGiaApDung.active() || dieuKienGiaApDung.hopLe(s.giaBan()))
+                    .sorted(Comparator.comparing(SanPhamDto::giaBan, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(10)
+                    .toList();
+            if (sanPhamTrongTam.isEmpty()) {
+                return new ChatDto.Response(
+                        "Hiện PhoneNest chưa có mẫu " + trongTam.tenDong() + " nào còn hàng"
+                                + (dieuKienGia.active() ? " trong khoảng giá bạn yêu cầu" : "")
+                                + ". Bạn muốn mình gợi ý dòng máy khác có cấu hình tương đương không?",
+                        List.of(),
+                        "PRODUCT_LINE"
+                );
+            }
+            ungVien = sanPhamTrongTam;
+        }
         if (ungVien.isEmpty() && dieuKienGia.active()) {
             return new ChatDto.Response(
                     "PhoneNest chưa tìm thấy điện thoại còn hàng phù hợp với khoảng giá bạn yêu cầu.",
@@ -774,6 +804,22 @@ public class ChatService {
             systemPrompt += rangBuocGia;
         }
 
+        if (hoiDichDanh && !sanPhamTrongTam.isEmpty()) {
+            systemPrompt += "\n\nKHÁCH ĐANG HỎI ĐÍCH DANH: "
+                    + sanPhamTrongTam.stream().map(SanPhamDto::tenMay).collect(Collectors.joining(", ")) + ".\n"
+                    + "- Chỉ trả lời về (các) sản phẩm này, dựa trên dữ liệu của chúng trong danh sách SẢN PHẨM "
+                    + "(thông số, phiên bản, màu, giá). Khi khách hỏi điểm mạnh, nêu điểm mạnh rút ra từ thông số.\n"
+                    + "- KHÔNG giới thiệu hay liệt kê máy khác, trừ khi khách yêu cầu so sánh hoặc tìm máy thay thế.\n"
+                    + "- maSanPham chỉ gồm mã của (các) sản phẩm này.";
+        } else if (hoiTheoDong) {
+            systemPrompt += "\n\nKHÁCH HỎI VỀ DÒNG SẢN PHẨM: " + trongTam.tenDong() + ".\n"
+                    + "- Danh sách SẢN PHẨM bên dưới là TOÀN BỘ " + sanPhamTrongTam.size()
+                    + " mẫu thuộc dòng này đang còn hàng, đã xếp theo giá từ cao xuống thấp.\n"
+                    + "- Chỉ tư vấn các mẫu trong danh sách này và giữ đúng thứ tự giá từ cao xuống thấp; "
+                    + "có bao nhiêu mẫu thì nêu bấy nhiêu, KHÔNG chèn máy thuộc dòng khác cho đủ số lượng.\n"
+                    + "- Với mỗi mẫu, nêu ngắn gọn điểm đáng mua dựa trên thông số.";
+        }
+
         String currentUserId = SecurityUtil.currentUserIdOrNull();
         if (currentUserId != null) {
             String userContext = userPreferenceService.buildAiPromptContext(currentUserId);
@@ -799,7 +845,8 @@ public class ChatService {
         // Nhắc ngôn ngữ đặt ngay cạnh câu hỏi (cuối ngữ cảnh): model nhỏ / ngữ cảnh dài vẫn giữ tiếng Việt.
         messages.add(new UserMessage(cauHoiGoc + NHAC_TIENG_VIET));
 
-        AiCallContext ctx = new AiCallContext(messages, ungVien, loaiTru, sanPhamQuanTam, tatCaKhaDung, cauHoiGoc);
+        AiCallContext ctx = new AiCallContext(messages, ungVien, loaiTru, sanPhamQuanTam, tatCaKhaDung, cauHoiGoc,
+                sanPhamTrongTam.isEmpty() ? 3 : sanPhamTrongTam.size());
         long hanChot = batDau + thoiHanTraLoiGiay * 1_000_000_000L;
 
 // BƯỚC 12: GEMINI (model chính -> thử lại khi lỗi tạm thời -> các model Gemini dự phòng)
@@ -821,7 +868,13 @@ public class ChatService {
             }
         }
 
-// BƯỚC 14: DỰ PHÒNG CUỐI CÙNG (không AI) — vẫn bám ngữ cảnh hội thoại
+// BƯỚC 14: DỰ PHÒNG CUỐI CÙNG (không AI) — vẫn bám đúng máy / dòng khách hỏi và ngữ cảnh hội thoại
+        if (hoiTheoDong) {
+            return traLoiTheoDong(trongTam.tenDong(), sanPhamTrongTam);
+        }
+        if (hoiDichDanh && !sanPhamTrongTam.isEmpty()) {
+            return traLoiSanPhamCuThe(sanPhamTrongTam);
+        }
         boolean cauHoiMoi = !sanPhamChinhXac.isEmpty() || dieuKienGia.active() || brand != null
                 || laCauHoiPhiShip(cauHoi) || laCauHoiVoucher(cauHoi);
         if (!sanPhamNguCanh.isEmpty() && !cauHoiMoi) {
@@ -1129,10 +1182,10 @@ public class ChatService {
         return ds;
     }
 
-    private List<SanPhamDto> sanPhamGoiY(List<String> ma, List<SanPhamDto> ungVien) {
+    private List<SanPhamDto> sanPhamGoiY(List<String> ma, List<SanPhamDto> ungVien, int toiDa) {
         if (ma == null || ma.isEmpty() || ungVien == null || ungVien.isEmpty()) return List.of();
         Map<String, SanPhamDto> danhSachHopLe = ungVien.stream().filter(this::coHang).collect(Collectors.toMap(SanPhamDto::maSanPham, s -> s, (a, b) -> a, LinkedHashMap::new));
-        return ma.stream().filter(Objects::nonNull).map(String::trim).filter(danhSachHopLe::containsKey).distinct().limit(3).map(danhSachHopLe::get).toList();
+        return ma.stream().filter(Objects::nonNull).map(String::trim).filter(danhSachHopLe::containsKey).distinct().limit(toiDa).map(danhSachHopLe::get).toList();
     }
 
     private DieuKienGia phanTichDieuKienGia(String cauHoi) {
@@ -1301,8 +1354,9 @@ public class ChatService {
             if (!pb.isBlank()) {
                 reply.append("  Phiên bản / màu sắc: ").append(pb).append('\n');
             }
-            if (s.thongSo() != null && s.thongSo().tomTat() != null && !s.thongSo().tomTat().isBlank()) {
-                reply.append("  Thông số: ").append(s.thongSo().tomTat()).append('\n');
+            String thongSo = thongSoText(s.thongSo());
+            if (!thongSo.isBlank()) {
+                reply.append("  Thông số: ").append(thongSo).append('\n');
             }
         }
         reply.append("\nBạn muốn mình thêm phiên bản nào vào giỏ hàng hoặc so sánh với máy khác không?");
@@ -1325,6 +1379,102 @@ public class ChatService {
 
     private String cat(String s) {
         return s.length() > 500 ? s.substring(0, 500) : s;
+    }
+
+    /** Dự phòng không AI khi khách gọi đích danh máy: thông tin chi tiết + điểm mạnh của đúng máy đó. */
+    private ChatDto.Response traLoiSanPhamCuThe(List<SanPhamDto> sanPham) {
+        StringBuilder reply = new StringBuilder();
+        for (SanPhamDto s : sanPham) {
+            reply.append(s.tenMay()).append(" — giá từ ").append(tien(s.giaBan())).append('\n');
+            String ts = thongSoText(s.thongSo());
+            if (!ts.isBlank()) reply.append("• Thông số: ").append(ts).append('\n');
+            String pb = phienBanText(s, true);
+            if (!pb.isBlank()) reply.append("• Phiên bản / màu sắc: ").append(pb).append('\n');
+            List<String> diemManh = diemManh(s);
+            if (!diemManh.isEmpty()) reply.append("• Điểm mạnh: ").append(String.join("; ", diemManh)).append('\n');
+            reply.append('\n');
+        }
+        reply.append("Bạn muốn mình thêm phiên bản nào vào giỏ hàng hoặc so sánh với máy khác không?");
+        return new ChatDto.Response(reply.toString().trim(), sanPham, "PRODUCT_FOCUS");
+    }
+
+    /** Dự phòng không AI khi khách hỏi một dòng máy: đúng các mẫu của dòng, giá từ cao xuống thấp, không chèn thêm. */
+    private ChatDto.Response traLoiTheoDong(String tenDong, List<SanPhamDto> sanPham) {
+        StringBuilder reply = new StringBuilder("Dòng ").append(tenDong).append(" hiện PhoneNest có ")
+                .append(sanPham.size())
+                .append(sanPham.size() == 1 ? " mẫu còn hàng:\n" : " mẫu còn hàng (giá từ cao xuống thấp):\n");
+        for (SanPhamDto s : sanPham) {
+            List<String> diemManh = diemManh(s);
+            reply.append("• ").append(s.tenMay()).append(" (").append(tien(s.giaBan())).append(")");
+            if (!diemManh.isEmpty()) {
+                reply.append(": ").append(String.join(", ", diemManh.subList(0, Math.min(3, diemManh.size()))));
+            }
+            reply.append('\n');
+        }
+        reply.append("\nBạn cho mình biết ngân sách hoặc nhu cầu chính (chụp ảnh, chơi game, pin...) để mình chọn mẫu phù hợp nhất nhé!");
+        return new ChatDto.Response(reply.toString().trim(), sanPham, "PRODUCT_LINE");
+    }
+
+    /** Điểm mạnh rút ra từ thông số thật (bỏ qua dữ liệu thiếu / camera ghi 0 MP). */
+    private List<String> diemManh(SanPhamDto s) {
+        List<String> kq = new ArrayList<>();
+        var ts = s.thongSo();
+        if (ts == null) return kq;
+        if (ts.chip() != null && !ts.chip().isBlank()) kq.add("chip " + ts.chip().trim());
+        if (ts.tanSoQuet() != null && ts.tanSoQuet() >= 90) {
+            kq.add("màn hình "
+                    + (ts.kichThuocManHinh() != null ? ts.kichThuocManHinh().stripTrailingZeros().toPlainString() + " inch " : "")
+                    + (ts.loaiManHinh() != null && !ts.loaiManHinh().isBlank() ? ts.loaiManHinh().trim() + " " : "")
+                    + ts.tanSoQuet() + "Hz mượt mà");
+        }
+        String camera = cameraSauHopLe(ts.cameraSau());
+        if (camera != null) kq.add("camera " + camera);
+        if (ts.pin() != null && ts.pin() >= 4500) {
+            kq.add("pin " + ts.pin() + " mAh"
+                    + (ts.congSuatSac() != null && ts.congSuatSac() >= 30 ? ", sạc nhanh " + ts.congSuatSac() + "W" : ""));
+        } else if (ts.congSuatSac() != null && ts.congSuatSac() >= 30) {
+            kq.add("sạc nhanh " + ts.congSuatSac() + "W");
+        }
+        if (ts.ram() != null && ts.ram() >= 8) kq.add(ts.ram() + "GB RAM");
+        if (ts.ho5G()) kq.add("hỗ trợ 5G");
+        if (ts.nfc()) kq.add("có NFC");
+        return kq;
+    }
+
+    /** Tóm tắt thông số, bỏ phần camera bị nhập sai (VD "Chính 0 MP, phụ 0 MP"). */
+    private String thongSoText(SanPhamDto.ThongSo ts) {
+        if (ts == null) return "";
+        List<String> phan = new ArrayList<>();
+        if (ts.kichThuocManHinh() != null) {
+            phan.add("Màn hình " + ts.kichThuocManHinh().stripTrailingZeros().toPlainString() + " inch"
+                    + (ts.loaiManHinh() != null && !ts.loaiManHinh().isBlank() ? " " + ts.loaiManHinh().trim() : "")
+                    + (ts.tanSoQuet() != null ? " " + ts.tanSoQuet() + "Hz" : ""));
+        }
+        if (ts.chip() != null && !ts.chip().isBlank()) phan.add("Chip " + ts.chip().trim());
+        if (ts.ram() != null) phan.add("RAM " + ts.ram() + "GB");
+        if (ts.boNho() != null) phan.add("Bộ nhớ " + ts.boNho() + "GB");
+        String camera = cameraSauHopLe(ts.cameraSau());
+        if (camera != null) phan.add("Camera sau " + camera);
+        if (ts.cameraTruoc() != null && ts.cameraTruoc() > 0) phan.add("Camera trước " + ts.cameraTruoc() + "MP");
+        if (ts.pin() != null) {
+            phan.add("Pin " + ts.pin() + "mAh" + (ts.congSuatSac() != null ? ", sạc " + ts.congSuatSac() + "W" : ""));
+        }
+        if (ts.heDieuHanh() != null && !ts.heDieuHanh().isBlank()) phan.add(ts.heDieuHanh().trim());
+        if (ts.ho5G()) phan.add("5G");
+        if (ts.nfc()) phan.add("NFC");
+        return String.join(" | ", phan);
+    }
+
+    private static final Pattern SO_DUONG = Pattern.compile("\\d+(?:[.,]\\d+)?");
+
+    /** null khi chuỗi camera không có thông số dương nào (dữ liệu nhập thiếu kiểu "Chính 0 MP, phụ 0 MP + 0 MP"). */
+    static String cameraSauHopLe(String camera) {
+        if (camera == null || camera.isBlank()) return null;
+        Matcher m = SO_DUONG.matcher(camera);
+        while (m.find()) {
+            if (Double.parseDouble(m.group().replace(',', '.')) > 0) return camera.trim();
+        }
+        return null;
     }
 
     private ChatDto.Response traLoiTuDongTheoNhuCau(
@@ -1449,7 +1599,7 @@ public class ChatService {
         List<String> highlights = new ArrayList<>();
 
         if (laCamera) {
-            if (ts.cameraSau() != null && !ts.cameraSau().isBlank()) {
+            if (cameraSauHopLe(ts.cameraSau()) != null) {
                 highlights.add("Camera sau " + ts.cameraSau());
             }
             if (ts.cameraTruoc() != null) {
@@ -1482,7 +1632,7 @@ public class ChatService {
             if (ts.chip() != null && !ts.chip().isBlank()) {
                 highlights.add("Chip " + ts.chip());
             }
-            if (ts.cameraSau() != null && !ts.cameraSau().isBlank()) {
+            if (cameraSauHopLe(ts.cameraSau()) != null) {
                 highlights.add("Camera " + ts.cameraSau());
             }
             if (ts.pin() != null) {
@@ -1571,7 +1721,7 @@ public class ChatService {
                     return "%s | %s | %s | %s | %s VND | Còn hàng | %s | Phiên bản: %s".formatted(
                             s.maSanPham(), s.tenMay(), s.tenLoai(), s.tenThuongHieu(),
                             s.giaBan() == null ? "Giá đang cập nhật" : s.giaBan().toBigInteger(),
-                            s.thongSo() != null ? s.thongSo().tomTat() : "Chưa có thông số",
+                            s.thongSo() != null ? thongSoText(s.thongSo()) : "Chưa có thông số",
                             pb.isBlank() ? "chưa có dữ liệu" : pb);
                 })
                 .collect(Collectors.joining("\n"));
