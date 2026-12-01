@@ -34,8 +34,12 @@ public class AiConfig {
             String baseUrl,
             @Value("${spring.ai.ollama.chat.options.model:qwen2.5:3b}")
             String modelName,
-            @Value("${phonenest.ai.qwen.timeout-seconds:40}")
-            int timeoutSeconds) {
+            @Value("${phonenest.ai.qwen.timeout-seconds:25}")
+            int timeoutSeconds,
+            @Value("${phonenest.ai.qwen.num-ctx:8192}")
+            int numCtx,
+            @Value("${phonenest.ai.qwen.num-predict:600}")
+            int numPredict) {
         // Giới hạn thời gian chờ: Qwen treo hoặc quá chậm thì ChatService chuyển sang câu trả lời dự phòng.
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
@@ -48,8 +52,11 @@ public class AiConfig {
                 .model(modelName)
                 .temperature(0.4)
                 .keepAlive("60m")
-                .numCtx(4096)
-                .numPredict(256)
+                // Prompt (quy tắc + danh sách sản phẩm + voucher + phí ship + lịch sử) thường > 4096 token.
+                // Ollama cắt bớt PHẦN ĐẦU khi vượt num_ctx -> mất luôn quy tắc "trả lời bằng tiếng Việt"
+                // => Qwen trả lời tiếng Anh/Trung. 8192 đủ chứa toàn bộ; 600 token đầu ra để JSON không bị cụt.
+                .numCtx(numCtx)
+                .numPredict(numPredict)
                 .build();
 
         OllamaChatModel ollamaChatModel = OllamaChatModel.builder()

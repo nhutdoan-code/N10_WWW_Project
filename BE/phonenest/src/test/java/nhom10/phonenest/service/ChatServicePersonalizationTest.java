@@ -60,7 +60,7 @@ class ChatServicePersonalizationTest {
 
     @org.junit.jupiter.api.BeforeEach
     void cauHinhPhamViChat() {
-        lenient().when(chatScopeGuard.kiemTraPhamVi(any(), any())).thenReturn(ChatScopeGuard.KetQua.IN_SCOPE);
+        lenient().when(chatScopeGuard.kiemTraPhamVi(any())).thenReturn(ChatScopeGuard.KetQua.IN_SCOPE);
     }
 
     @Test

@@ -48,8 +48,9 @@ public class PhoneNestProductTools {
             - Giá tiền, thương hiệu, tên điện thoại
             - Các nhu cầu kết hợp nhiều tiêu chí.
 
-            Luôn gọi công cụ này khi khách hàng muốn tìm hoặc được
-            tư vấn sản phẩm. Không tự nghĩ ra sản phẩm.
+            Chỉ gọi khi danh sách SẢN PHẨM có sẵn trong ngữ cảnh chưa có
+            sản phẩm phù hợp (mỗi lần gọi tốn thêm một lượt gọi model).
+            Không tự nghĩ ra sản phẩm.
             """)
     public List<SemanticSearchResultDto> searchProducts(
             @ToolParam(description = "Nhu cầu tìm kiếm nguyên bản của khách hàng")

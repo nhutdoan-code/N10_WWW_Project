@@ -32,7 +32,16 @@ public record ChatDto() {
         }
     }
 
-    public record AiReply(String reply, List<String> maSanPham) {
+    /**
+     * JSON AI tra ve.
+     *
+     * @param phanLoai TU_VAN (mac dinh) | NGOAI_PHAM_VI (tu choi lich su) | CAN_LAM_RO (hoi lai khach).
+     *                 AI tu phan loai trong cung mot loi goi, khong can goi rieng mot lan kiem tra pham vi.
+     */
+    public record AiReply(String reply, List<String> maSanPham, String phanLoai) {
+        public AiReply(String reply, List<String> maSanPham) {
+            this(reply, maSanPham, null);
+        }
     }
 
     public record Response(String reply, List<SanPhamDto> products, String mode, String conversationId) {
