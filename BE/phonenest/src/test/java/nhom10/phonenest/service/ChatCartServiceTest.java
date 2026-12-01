@@ -107,6 +107,58 @@ class ChatCartServiceTest {
         verifyNoInteractions(gioHangService);
     }
 
+    /** Lượt trước: trợ lý liệt kê phiên bản / màu của máy đang trao đổi (như câu trả lời khách gặp trên web). */
+    private static List<Message> lichSuDaLietKePhienBan(String... maSanPham) {
+        StringBuilder ctx = new StringBuilder("Mình gửi bạn thông tin chi tiết của sản phẩm đang trao đổi nhé:\n"
+                + "• Samsung Galaxy S25 — giá từ ... ₫\n  Phiên bản / màu sắc: 12GB/256GB Xanh da trời ... ₫ (còn hàng); "
+                + "12GB/512GB Xanh lá ... ₫ (còn hàng)\n\n"
+                + "Bạn muốn mình thêm phiên bản nào vào giỏ hàng hoặc so sánh với máy khác không?"
+                + "\n\n[NGỮ CẢNH SẢN PHẨM ĐÃ TƯ VẤN - NỘI BỘ]");
+        for (String ma : maSanPham) ctx.append("\nTên sản phẩm: ... | Mã nội bộ: ").append(ma);
+        return List.of(new UserMessage("nó có các màu gì"), new AssistantMessage(ctx.toString()));
+    }
+
+    @Test
+    void chepNguyenDongPhienBanTroLyVuaLietKe_themDungPhienBanCuaMayDangTraoDoi() {
+        ChatDto.Response res = chatCartService.themVaoGio(
+                "thêm 12GB/256GB Xanh da trời 20.090.000 ₫ (còn hàng) vào giỏ hàng", MA_KH,
+                lichSuDaLietKePhienBan("SP500376"));
+
+        assertThat(res.mode()).isEqualTo("CART_ADDED");
+        verify(gioHangService).add(MA_KH, "PB-S25-256-XANH-DA-TROI", 1);
+    }
+
+    @Test
+    void khongCoChuThem_chiDongPhienBanVaoGioHang_vanHieuLaChonPhienBan() {
+        String traLoi = "12GB/512GB Xanh lá 20.090.000 ₫ (còn hàng) vào giỏ hàng";
+        List<Message> history = lichSuDaLietKePhienBan("SP500376");
+
+        assertThat(chatCartService.laTiepTucChonPhienBan(traLoi, history)).isTrue();
+        ChatDto.Response res = chatCartService.themVaoGio(traLoi, MA_KH, history);
+
+        assertThat(res.mode()).isEqualTo("CART_ADDED");
+        verify(gioHangService).add(MA_KH, "PB-S25-512-XANH-LA", 1);
+    }
+
+    @Test
+    void luotTruocGoiYNhieuMay_chonMayCoDungPhienBanKhachChon() {
+        // S25+ chỉ có 512GB Xanh da trời; "256GB Xanh da trời" chỉ S25 có.
+        ChatDto.Response res = chatCartService.themVaoGio(
+                "thêm bản 256GB Xanh da trời vào giỏ hàng", MA_KH, lichSuDaLietKePhienBan("SP500376", "SP500391"));
+
+        assertThat(res.mode()).isEqualTo("CART_ADDED");
+        verify(gioHangService).add(MA_KH, "PB-S25-256-XANH-DA-TROI", 1);
+    }
+
+    @Test
+    void neuTenMayKhacKhongCoTrongCuaHang_khongThemNhamMayDangTraoDoi() {
+        ChatDto.Response res = chatCartService.themVaoGio(
+                "thêm iPhone 99 màu đen vào giỏ hàng", MA_KH, lichSuDaLietKePhienBan("SP500376"));
+
+        assertThat(res.mode()).isEqualTo("CART_NOT_FOUND");
+        verifyNoInteractions(gioHangService);
+    }
+
     @Test
     void mauChungChungVanHoiLaiKhiConNhieuPhienBan() {
         ChatDto.Response res = chatCartService.themVaoGio(

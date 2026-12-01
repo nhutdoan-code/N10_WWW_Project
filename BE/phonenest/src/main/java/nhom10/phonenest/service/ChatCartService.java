@@ -76,7 +76,10 @@ public class ChatCartService {
                         || assistantNormalized.contains("chon mau sac")
                         || assistantNormalized.contains("nhieu phien ban")
                         || assistantNormalized.contains("ram hoac bo nho")
-                        || assistantNormalized.contains("chon phien ban");
+                        || assistantNormalized.contains("chon phien ban")
+                        // "Ban muon minh them phien ban nao vao gio hang..." (tu van chi tiet / phien ban, mau sac)
+                        || assistantNormalized.contains("phien ban nao")
+                        || assistantNormalized.contains("phien ban mau sac");
             }
         }
         return false;
@@ -106,10 +109,17 @@ public class ChatCartService {
 
         List<SanPhamDto> sanPhamTimDuoc = timSanPhamTheoMa(cauHoi, danhSachSanPham);
         if (sanPhamTimDuoc.isEmpty()) sanPhamTimDuoc = timSanPhamTheoTen(cauHoi, danhSachSanPham);
-        // "may nay"... hoac dang tra loi cau hoi chon phien ban cua tro ly (chi gom mau / RAM / bo nho):
-        // lay san pham vua tu van. Khong suy tu lich su khi tro ly khong vua hoi chon phien ban, tranh them nham may cu.
-        if (sanPhamTimDuoc.isEmpty() && (laThamChieuLichSu(cauHoi) || laTiepTucChonPhienBan(cauHoi, history))) {
+        // Khach khong neu ten may nao ("them 12GB/256GB Tim vao gio hang", "may nay", hoac dang tra loi cau hoi chon
+        // phien ban): lay san pham dang trao doi o luot tu van gan nhat. Neu khach neu ten mot may khac (ma cua hang
+        // khong co, VD "Galaxy Z99") thi KHONG suy tu lich su, tranh them nham may cu.
+        if (sanPhamTimDuoc.isEmpty() && !coNhacTenMay(cauHoi)
+                && (laYeuCauThemGioHang(cauHoi) || laThamChieuLichSu(cauHoi) || laTiepTucChonPhienBan(cauHoi, history))) {
             sanPhamTimDuoc = timSanPhamTrongLichSu(history, danhSachSanPham);
+            // Luot truoc goi y nhieu may: chon may co phien ban dung mau / RAM / bo nho khach vua chon.
+            if (sanPhamTimDuoc.size() > 1) {
+                List<SanPhamDto> coPhienBanPhuHop = locTheoPhienBanYeuCau(cauHoi, sanPhamTimDuoc);
+                if (!coPhienBanPhuHop.isEmpty()) sanPhamTimDuoc = coPhienBanPhuHop;
+            }
         }
 
         if (sanPhamTimDuoc.size() > 1) {
@@ -260,6 +270,39 @@ public class ChatCartService {
             }
         }
         return List.of();
+    }
+
+    /** Tu chi hang / dong may: co trong cau la khach dang goi ten mot may cu the. */
+    private static final Pattern TU_TEN_MAY = Pattern.compile(
+            "(?<![a-z0-9])(iphone|ipad|samsung|galaxy|xiaomi|redmi|poco|oppo|reno|vivo|realme|nokia|honor|huawei|"
+                    + "oneplus|pixel|google|asus|rog|zenfone|sony|xperia|motorola|tecno|infinix|nothing|iqoo)(?![a-z0-9])");
+    /** Ma doi may dang chu + so ("z99", "s24", "a14"); khong tinh dung luong "12gb", "1tb". */
+    private static final Pattern MA_DOI_MAY = Pattern.compile("(?<![a-z0-9])[a-z]{1,3}\\d{1,4}[a-z]?(?![a-z0-9])");
+
+    private boolean coNhacTenMay(String cauHoi) {
+        String text = chuanHoa(cauHoi);
+        if (TU_TEN_MAY.matcher(text).find()) return true;
+        Matcher m = MA_DOI_MAY.matcher(text);
+        while (m.find()) {
+            if (!m.group().matches("(?:gb|tb|mb|vnd|ram)\\d*.*")) return true;
+        }
+        return false;
+    }
+
+    /** May (trong nhieu may vua goi y) co phien ban con hang dung mau / RAM / bo nho khach neu. */
+    private List<SanPhamDto> locTheoPhienBanYeuCau(String cauHoi, List<SanPhamDto> danhSach) {
+        String text = chuanHoa(cauHoi);
+        if (!coThongTinPhienBan(text)) return List.of();
+        DungLuong dungLuong = layDungLuong(text);
+        return danhSach.stream().filter(sp -> {
+            List<SanPhamDto.PhienBan> pbs = sp.phienBans() == null ? List.of() : sp.phienBans().stream()
+                    .filter(Objects::nonNull)
+                    .filter(pb -> Boolean.TRUE.equals(pb.duocPhepBan()) && pb.soLuongTon() > 0)
+                    .toList();
+            pbs = locTheoMauSac(text, pbs);
+            return pbs.stream().anyMatch(pb -> (dungLuong.ram() == null || pb.ram() == dungLuong.ram())
+                    && (dungLuong.boNho() == null || pb.boNho() == dungLuong.boNho()));
+        }).toList();
     }
 
     // 7. NHẬN DIỆN THAM CHIẾU LỊCH SỬ
