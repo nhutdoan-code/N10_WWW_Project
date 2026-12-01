@@ -434,6 +434,10 @@ public class VnPayPaymentService {
         try {
             Map<?, ?> response = postVnPayRequest(request);
             ProviderResult result = interpretRefundResponse(response, payment.getMaGiaoDich(), request.get("vnp_Amount"));
+            if (result.outcome() != RefundOutcome.SUCCESS) {
+                log.warn("[VNPay] refund {} chưa thành công. Request (không gồm chữ ký): {} | Response: {}",
+                        payment.getMaGiaoDich(), withoutHash(request), response);
+            }
             log.info("[VNPay] refund {} (requestId={}, amount={}) -> {} code={} status={}",
                     payment.getMaGiaoDich(), requestId, request.get("vnp_Amount"), result.outcome(),
                     value(response, "vnp_ResponseCode"), value(response, "vnp_TransactionStatus"));
@@ -549,9 +553,21 @@ public class VnPayPaymentService {
         String status = value(response, "vnp_TransactionStatus");
         log.info("[VNPay] querydr {} -> code={} type={} status={}", txnRef, code, type, status);
         if (!"00".equals(code)) {
-            return new ProviderResult(RefundOutcome.UNKNOWN, null, "VNPay chưa trả được trạng thái giao dịch (mã "
-                    + (code.isBlank() ? "không rõ" : code) + ": " + describeQueryCode(code, value(response, "vnp_Message"))
-                    + "). Yêu cầu hoàn vẫn được giữ, thử kiểm tra lại sau.");
+            log.warn("[VNPay] querydr {} lỗi. Request (không gồm chữ ký): {} | Response: {}",
+                    txnRef, withoutHash(request), response);
+            String reason = "mã " + (code.isBlank() ? "không rõ" : code) + ": "
+                    + describeQueryCode(code, value(response, "vnp_Message"));
+            boolean justSent = refundRequestedAt != null && Duration.between(refundRequestedAt,
+                    LocalDateTime.now(VIETNAM_ZONE)).compareTo(QUERY_GRACE) < 0;
+            if (code.isBlank() || "94".equals(code) || justSent) {
+                return new ProviderResult(RefundOutcome.UNKNOWN, null, "VNPay chưa trả được trạng thái giao dịch ("
+                        + reason + "). Thử kiểm tra lại sau ít phút.");
+            }
+            // VNPay trả lời nhưng không tra cứu được (VD 99 Unexpected error): không giữ yêu cầu ở "đang hoàn" vô thời hạn.
+            // Cho Admin gửi lại lệnh hoàn (mã yêu cầu mới); lệnh refund là kết quả chính thức của VNPay
+            // (giao dịch đã hoàn đủ thì VNPay sẽ từ chối lệnh hoàn trùng).
+            return new ProviderResult(RefundOutcome.REJECTED, null,
+                    "VNPay không tra cứu được trạng thái giao dịch (" + reason + ").");
         }
         if (!isValidProviderResponse(response, "querydr")
                 || !tmnCode.equals(value(response, "vnp_TmnCode"))
@@ -647,7 +663,15 @@ public class VnPayPaymentService {
 
     /** vnp_TransactionDate = vnp_CreateDate của lần thanh toán gốc (giờ Việt Nam). */
     private static LocalDateTime transactionDate(ThanhToan payment) {
-        return payment.getNgayTaoGiaoDichVnPay() == null ? payment.getNgayTao() : payment.getNgayTaoGiaoDichVnPay();
+        if (payment.getNgayTaoGiaoDichVnPay() != null) return payment.getNgayTaoGiaoDichVnPay();
+        // Dữ liệu cũ chỉ có ngayTao (ghi bằng giờ máy chủ, VD UTC): đổi sang giờ Việt Nam như vnp_CreateDate đã gửi VNPay.
+        return payment.getNgayTao().atZone(ZoneId.systemDefault()).withZoneSameInstant(VIETNAM_ZONE).toLocalDateTime();
+    }
+
+    private static Map<String, String> withoutHash(Map<String, String> request) {
+        Map<String, String> copy = new LinkedHashMap<>(request);
+        copy.remove("vnp_SecureHash");
+        return copy;
     }
 
     private static String shorten(String text, int max) {

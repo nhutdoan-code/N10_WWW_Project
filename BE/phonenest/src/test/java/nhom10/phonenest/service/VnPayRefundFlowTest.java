@@ -192,6 +192,51 @@ class VnPayRefundFlowTest {
     }
 
     @Test
+    @DisplayName("querydr trả 99 Unexpected error -> không kẹt: chuyển CAN_HOAN_TIEN, bấm lại thì gửi lệnh hoàn mới và hoàn được")
+    void querydrUnexpectedErrorAllowsResendingRefund() {
+        markOrderRefundPending(LocalDateTime.now(VN).minusMinutes(10));
+        vnPay = req -> body(Map.of("vnp_ResponseCode", "99", "vnp_Message", "Unexpected error", "vnp_Command", "querydr"));
+
+        var checked = service.refundPendingPayment("DH001", "ADMIN1");
+
+        assertThat(checked.status()).isEqualTo("CAN_HOAN_TIEN");
+        assertThat(checked.message()).contains("mã 99").contains("gửi lại");
+
+        vnPay = req -> signedRefund(req, "00", "00", "REFUND_TXN_99");
+        var resent = service.refundPendingPayment("DH001", "ADMIN1");
+
+        assertThat(resent.status()).isEqualTo("DA_HOAN_TIEN");
+        assertThat(requests).extracting(r -> r.get("vnp_Command")).containsExactly("querydr", "refund");
+        assertThat(requests.get(1).get("vnp_RequestId")).isNotEqualTo("RFPENDING");
+    }
+
+    @Test
+    @DisplayName("querydr trả 99 ngay sau khi vừa gửi lệnh hoàn (< 2 phút) -> vẫn chờ, chưa cho gửi lại")
+    void querydrErrorRightAfterSendingKeepsPending() {
+        markOrderRefundPending(LocalDateTime.now(VN).minusSeconds(30));
+        vnPay = req -> body(Map.of("vnp_ResponseCode", "99", "vnp_Message", "Unexpected error", "vnp_Command", "querydr"));
+
+        assertThat(service.refundPendingPayment("DH001", "ADMIN1").status()).isEqualTo("DANG_HOAN_TIEN");
+    }
+
+    @Test
+    @DisplayName("Trả hàng kẹt từ trước (querydr 99) -> chuyển CAN_HOAN_TIEN để gửi lại yêu cầu hoàn VNPay")
+    void stuckReturnWithQuerydrErrorBecomesResendable() {
+        payment.setTrangThai(TrangThaiThanhToan.DA_THANH_TOAN);
+        YeuCauDoiTra request = returnRequest("YC1", "400000");
+        request.setTrangThaiHoanVnPay("DANG_HOAN_TIEN");
+        request.setMaYeuCauHoanVnPay("RFOLDREQUEST");
+        request.setNgayYeuCauHoanVnPay(LocalDateTime.now(VN).minusHours(3));
+        when(yeuCauDoiTraRepository.findByDonHangMaDonHangOrderByNgayTaoDesc("DH001")).thenReturn(List.of(request));
+        vnPay = req -> body(Map.of("vnp_ResponseCode", "99", "vnp_Message", "Unexpected error", "vnp_Command", "querydr"));
+
+        var result = service.refundReturn(request, new BigDecimal("400000"), "ADMIN1");
+
+        assertThat(result.status()).isEqualTo("CAN_HOAN_TIEN");
+        assertThat(request.getTrangThaiHoanVnPay()).isEqualTo("CAN_HOAN_TIEN");
+    }
+
+    @Test
     @DisplayName("Vừa gửi lệnh hoàn (< 2 phút) mà querydr chưa thấy -> vẫn chờ, không cho gửi lại vội")
     void justSentRefundIsNotTreatedAsFailed() {
         markOrderRefundPending(LocalDateTime.now(VN).minusSeconds(20));
