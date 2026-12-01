@@ -136,7 +136,7 @@ export default function AdminOrdersPage() {
     if (!selected || refundingVnPay) return;
     const retrying = vnPayRefundStatus?.status === 'DANG_HOAN_TIEN';
     const confirmation = retrying
-      ? 'Yêu cầu hoàn trước đó chưa có kết quả cuối. Gửi lại đúng yêu cầu cũ để VNPay trả trạng thái mới nhất? Hệ thống giữ nguyên mã yêu cầu, số tiền và nội dung để tránh tạo lần hoàn mới.'
+      ? 'Yêu cầu hoàn trước đó chưa có kết quả cuối. Tra cứu trạng thái trên VNPay? Hệ thống chỉ kiểm tra, không gửi thêm lệnh hoàn.'
       : `Xác nhận gửi VNPay yêu cầu hoàn ${formatPrice(selected.tongTien)} cho giao dịch này?`;
     if (!window.confirm(confirmation)) return;
     setRefundingVnPay(true);

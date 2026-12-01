@@ -210,7 +210,7 @@ export default function AdminReturnsPage() {
       ? `Yêu cầu MoMo hoàn ${money(amount)} về giao dịch gốc? Chỉ ghi nhận thành công khi MoMo xác nhận.`
       : method === 'VNPAY'
         ? retryingVnPay
-          ? `Gửi lại đúng yêu cầu hoàn ${money(amount)} cũ để VNPay trả trạng thái mới nhất? Mã yêu cầu và số tiền được giữ nguyên để tránh tạo lần hoàn mới.`
+          ? `Tra cứu VNPay kết quả của yêu cầu hoàn ${money(amount)} đã gửi? Hệ thống chỉ kiểm tra trạng thái, không gửi thêm lệnh hoàn.`
           : `Gửi VNPay yêu cầu hoàn ${money(amount)} cho giao dịch gốc?`
         : `Xác nhận đã chuyển thực tế ${money(amount)} qua ${method}?`;
     if (!window.confirm(confirmMessage)) return;
@@ -341,7 +341,7 @@ export default function AdminReturnsPage() {
           return <section id="after-sales-refund-form" className="as-work-block"><h4>Đối soát hoàn tiền</h4>{detail.ngayHoanTien?<p>Đã ghi nhận {money(refundBase)} qua {detail.hinhThucHoanTien} · Mã: {detail.maGiaoDichHoanTien} · {formatAdminDate(detail.ngayHoanTien)}</p>:<>
             {paymentBlocked ? <p className="error" role="alert">{workflow?.payment==='COD'?'Đơn COD chưa được xác nhận thu đủ tiền. Vào Quản lý đơn hàng để đối soát trước khi hoàn tiền.':'Chưa có dữ liệu thanh toán. Cần đối soát trước khi hoàn tiền.'}</p> : <>
             <p className="muted">{method==='MOMO'?'Hệ thống gọi API MoMo để hoàn tiền về giao dịch đã thanh toán.':method==='VNPAY'?'Hệ thống gửi yêu cầu hoàn (toàn phần hoặc một phần) tới VNPay. Chỉ ghi nhận hoàn tất khi VNPay xác nhận.':'Chuyển tiền bên ngoài hệ thống trước, sau đó nhập mã giao dịch để lưu đối soát.'}</p>
-            {detail.trangThaiHoanVnPay&&<p>VNPay: <strong>{detail.trangThaiHoanVnPay==='DANG_HOAN_TIEN'?'Đang xử lý':'Cần thử lại / đối soát'}</strong>{detail.maYeuCauHoanVnPay&&<> · Mã yêu cầu: <code>{detail.maYeuCauHoanVnPay}</code></>}{detail.thongBaoHoanVnPay?` · ${detail.thongBaoHoanVnPay}`:''}</p>}
+            {detail.trangThaiHoanVnPay&&<p>VNPay: <strong>{detail.trangThaiHoanVnPay==='DANG_HOAN_TIEN'?'Đang chờ VNPay xác nhận':'Chưa hoàn được, có thể gửi lại'}</strong>{detail.maYeuCauHoanVnPay&&<> · Mã yêu cầu: <code>{detail.maYeuCauHoanVnPay}</code></>}{detail.thongBaoHoanVnPay?` · ${detail.thongBaoHoanVnPay}`:''}</p>}
             <label>{retryingVnPay?'Số tiền đã gửi VNPay':'Giá trị đủ điều kiện'}: {money(refundBase)}</label>
             {!retryingVnPay&&<><label>Số tiền thực hoàn (VNĐ)<MoneyInput value={refundAmount} placeholder={refundBase.toLocaleString('vi-VN')} onChange={setRefundAmount} aria-label="Số tiền thực hoàn" /></label><p>Giá trị sau ưu đãi {money(refundBase)} − phí/điều chỉnh {money(Math.max(0,refundBase-Number(refundAmount||refundBase)))} = {money(refundAmount||refundBase)}</p>{Number(refundAmount||refundBase)<refundBase&&<label>Lý do điều chỉnh *<textarea maxLength={500} value={adjustment} onChange={e=>setAdjustment(e.target.value)}/></label>}</>}
             <p><b>Hình thức:</b> {method==='VNPAY'?'VNPay (giao dịch gốc)':method==='MOMO'?'MoMo (giao dịch gốc)':'Chuyển khoản'}</p>
