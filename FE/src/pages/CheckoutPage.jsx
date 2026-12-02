@@ -385,7 +385,6 @@ export default function CheckoutPage() {
                 <b>{m.label}</b>
                 {m.value === 'COD' && <div className="muted">Thanh toán khi nhận được hàng</div>}
                 {m.value === 'CHUYEN_KHOAN' && <div className="muted">Thanh toán qua cổng VNPay; đơn hàng chỉ được Admin tiếp nhận sau khi ngân hàng xác nhận thành công</div>}
-                {m.value === 'VI_DIEN_TU' && <div className="muted">Thanh toán qua MoMo; đơn hàng chỉ được Admin tiếp nhận sau khi thanh toán thành công</div>}
               </div>
             </label>
           ))}
@@ -572,7 +571,7 @@ export default function CheckoutPage() {
             {payment === 'COD' && vc && !vc.mienPhi && tamTinh > 10000000 && (
               <div className="co-tip">
                 <Icon name="alert-triangle" size={16} />
-                <span>Đơn trên 10 triệu thanh toán COD bị cộng {formatPrice(vc.phuPhiCod)}. Chọn MoMo hoặc chuyển khoản để bỏ phụ phí này.</span>
+                <span>Đơn trên 10 triệu thanh toán COD bị cộng {formatPrice(vc.phuPhiCod)}. Chọn chuyển khoản ngân hàng (VNPay) để bỏ phụ phí này.</span>
               </div>
             )}
 

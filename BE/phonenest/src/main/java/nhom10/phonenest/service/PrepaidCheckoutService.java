@@ -5,7 +5,6 @@ import nhom10.phonenest.dto.CheckoutPaymentDto;
 import nhom10.phonenest.dto.CheckoutPaymentStatusDto;
 import nhom10.phonenest.dto.DonHangDto;
 import nhom10.phonenest.entity.PhienThanhToan;
-import nhom10.phonenest.enums.PhuongThucTt;
 import nhom10.phonenest.enums.TrangThaiPhienThanhToan;
 import nhom10.phonenest.exception.AppException;
 import org.springframework.http.HttpStatus;
@@ -19,7 +18,6 @@ import java.util.List;
 public class PrepaidCheckoutService {
 
     private final CheckoutPaymentSessionService sessionService;
-    private final MomoPaymentService momoPaymentService;
     private final VnPayPaymentService vnPayPaymentService;
 
     public CheckoutPaymentDto start(
@@ -40,16 +38,10 @@ public class PrepaidCheckoutService {
         }
 
         try {
-            String payUrl;
-            if (checkout.phuongThucTt() == PhuongThucTt.VI_DIEN_TU) {
-                payUrl = momoPaymentService.createCheckoutPayment(
-                        session.getMaPhienThanhToan(), session.getSoTien()).payUrl();
-            } else {
-                LocalDateTime createDate = sessionService.getOrCreateVnPayCreateDate(
-                        session.getMaPhienThanhToan());
-                payUrl = vnPayPaymentService.createCheckoutPayment(
-                        session.getMaPhienThanhToan(), session.getSoTien(), clientIp, createDate).payUrl();
-            }
+            LocalDateTime createDate = sessionService.getOrCreateVnPayCreateDate(
+                    session.getMaPhienThanhToan());
+            String payUrl = vnPayPaymentService.createCheckoutPayment(
+                    session.getMaPhienThanhToan(), session.getSoTien(), clientIp, createDate).payUrl();
             if (payUrl == null || payUrl.isBlank()) {
                 throw new AppException(HttpStatus.BAD_GATEWAY,
                         "Cổng thanh toán không trả về đường dẫn thanh toán");

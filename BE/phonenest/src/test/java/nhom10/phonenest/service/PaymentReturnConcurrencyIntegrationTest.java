@@ -8,10 +8,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,16 +21,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * 2B.7E Nhiem vu 1 — thanh toan MoMo (IPN gia lap, KHONG goi cong MoMo that), COD, huy don, doi tra,
- * hoan ton, voucher: request dong thoi, callback lap, callback sai thu tu, retry. HTTP that tren clone.
- * Khoa MoMo duoi day la gia tri GIA cho test, khong phai khoa that.
+ * 2B.7E Nhiem vu 1 — COD, huy don, doi tra, hoan ton, voucher: request dong thoi, retry. HTTP that tren clone.
  */
 @EnabledIfEnvironmentVariable(named = "PHONENEST_IT_DB_URL", matches = ".+",
         disabledReason = "Integration test chi chay tren clone dung mot lan (dat PHONENEST_IT_DB_URL)")
 @TestPropertySource(properties = {
-        "momo.partner-code=PN_TEST_PARTNER",
-        "momo.access-key=PN_TEST_ACCESS",
-        "momo.secret-key=PN_TEST_SECRET_NOT_REAL",
         "app.orders.auto-complete-enabled=false"
 })
 class PaymentReturnConcurrencyIntegrationTest extends ItHttpBase {
@@ -66,53 +58,6 @@ class PaymentReturnConcurrencyIntegrationTest extends ItHttpBase {
         return json(r).get("maDonHang").asText();
     }
 
-    /** Gia lap buoc create() da gui yeu cau toi MoMo: gan maGiaoDich = maThanhToan (chi tren clone). */
-    private String giaoDichMoMo(String maDon) {
-        jdbc.update("UPDATE thanhtoan SET maGiaoDich=maThanhToan WHERE maDonHang=? AND maGiaoDich IS NULL", maDon);
-        return jdbc.queryForObject("SELECT maGiaoDich FROM thanhtoan WHERE maDonHang=? ORDER BY ngayTao DESC LIMIT 1", String.class, maDon);
-    }
-
-    private static String hmac(String data) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec("PN_TEST_SECRET_NOT_REAL".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        StringBuilder sb = new StringBuilder();
-        for (byte x : mac.doFinal(data.getBytes(StandardCharsets.UTF_8))) sb.append(String.format("%02x", x));
-        return sb.toString();
-    }
-
-    private Map<String, Object> ipn(String orderId, String amount, String resultCode, String transId) throws Exception {
-        Map<String, Object> p = new LinkedHashMap<>();
-        p.put("partnerCode", "PN_TEST_PARTNER");
-        p.put("orderId", orderId);
-        p.put("requestId", orderId);
-        p.put("amount", amount);
-        p.put("orderInfo", "Thanh toan don hang IT");
-        p.put("orderType", "momo_wallet");
-        p.put("transId", transId);
-        p.put("resultCode", resultCode);
-        p.put("message", "0".equals(resultCode) ? "Successful." : "Transaction denied.");
-        p.put("payType", "qr");
-        p.put("responseTime", String.valueOf(System.currentTimeMillis()));
-        p.put("extraData", "");
-        p.put("signature", hmac("accessKey=PN_TEST_ACCESS&amount=" + amount + "&extraData=&message=" + p.get("message")
-                + "&orderId=" + orderId + "&orderInfo=" + p.get("orderInfo") + "&orderType=momo_wallet&partnerCode=PN_TEST_PARTNER"
-                + "&payType=qr&requestId=" + orderId + "&responseTime=" + p.get("responseTime") + "&resultCode=" + resultCode
-                + "&transId=" + transId));
-        return p;
-    }
-
-    private int guiIpn(Map<String, Object> p) throws Exception {
-        return goi(post("/api/payment/momo/ipn"), null, p).getResponse().getStatus();
-    }
-
-    private String tongTien(String maDon) {
-        return jdbc.queryForObject("SELECT tongThanhToan FROM donhang WHERE maDonHang=?", BigDecimal.class, maDon).toBigInteger().toString();
-    }
-
-    private String trangThaiTt(String maGd) {
-        return jdbc.queryForObject("SELECT trangThai FROM thanhtoan WHERE maGiaoDich=?", String.class, maGd);
-    }
-
     private int thongBao(String maDon, String tuKhoa) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM thongbao WHERE noiDung LIKE ? AND noiDung LIKE ?", Integer.class,
                 "%" + maDon + "%", "%" + tuKhoa + "%");
@@ -124,94 +69,6 @@ class PaymentReturnConcurrencyIntegrationTest extends ItHttpBase {
 
     private int ton() {
         return jdbc.queryForObject("SELECT soLuongTon FROM phienbansanpham WHERE maPhienBan=?", Integer.class, PB);
-    }
-
-    // ================================================================== MoMo IPN
-
-    @Test
-    @DisplayName("M1 IPN thanh cong va that bai den DONG THOI (nhieu vong): giao dich cuoi luon DA_THANH_TOAN, 1 thong bao")
-    void m1_ipnThanhCongVaThatBaiDongThoi() throws Exception {
-        for (int v = 0; v < VONG; v++) {
-            String don = datDon("VI_DIEN_TU", null);
-            String gd = giaoDichMoMo(don);
-            String tien = tongTien(don);
-            Map<String, Object> ok = ipn(gd, tien, "0", "T-OK-" + v);
-            Map<String, Object> fail = ipn(gd, tien, "1006", "T-FAIL-" + v);
-            List<Integer> kq = song(() -> guiIpn(fail), () -> guiIpn(ok), () -> guiIpn(fail));
-            assertThat(kq).as("vong " + v).allMatch(s -> s == 200 || s == 204 || s == 409);
-            // Neu IPN that bai bi 409 (xung dot) thi MoMo se gui lai: mo phong retry
-            for (int i = 0; i < 2 && !"DA_THANH_TOAN".equals(trangThaiTt(gd)); i++) guiIpn(ok);
-            assertThat(trangThaiTt(gd)).as("vong " + v + " " + kq).isEqualTo("DA_THANH_TOAN");
-            assertThat(thongBao(don, "thành công")).as("vong " + v).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM thanhtoan WHERE maDonHang=?", Integer.class, don)).isEqualTo(1);
-        }
-    }
-
-    @Test
-    @DisplayName("M2 IPN thanh cong lap 5 lan dong thoi: 1 ban ghi thanh toan, 1 thong bao, khong CAN_HOAN_TIEN gia")
-    void m2_ipnLap() throws Exception {
-        String don = datDon("VI_DIEN_TU", null);
-        String gd = giaoDichMoMo(don);
-        Map<String, Object> ok = ipn(gd, tongTien(don), "0", "T-DUP");
-        List<Callable<Integer>> v = new ArrayList<>();
-        for (int i = 0; i < 5; i++) v.add(() -> guiIpn(ok));
-        @SuppressWarnings("unchecked")
-        List<Integer> kq = song(v.toArray(Callable[]::new));
-        assertThat(kq).allMatch(s -> s == 200 || s == 204 || s == 409);
-        assertThat(trangThaiTt(gd)).isEqualTo("DA_THANH_TOAN");
-        assertThat(thongBao(don, "thành công")).isEqualTo(1);
-        assertThat(thongBao(don, "TRÙNG")).isZero();
-    }
-
-    @Test
-    @DisplayName("M3 Sai thu tu tuan tu: that bai -> thanh cong = DA_THANH_TOAN; thanh cong -> that bai = van DA_THANH_TOAN")
-    void m3_saiThuTu() throws Exception {
-        String d1 = datDon("VI_DIEN_TU", null);
-        String g1 = giaoDichMoMo(d1);
-        assertThat(guiIpn(ipn(g1, tongTien(d1), "1006", "A1"))).isIn(200, 204);
-        assertThat(trangThaiTt(g1)).isEqualTo("THAT_BAI");
-        assertThat(guiIpn(ipn(g1, tongTien(d1), "0", "A2"))).isIn(200, 204);
-        assertThat(trangThaiTt(g1)).isEqualTo("DA_THANH_TOAN");
-        String d2 = datDon("VI_DIEN_TU", null);
-        String g2 = giaoDichMoMo(d2);
-        assertThat(guiIpn(ipn(g2, tongTien(d2), "0", "B1"))).isIn(200, 204);
-        assertThat(guiIpn(ipn(g2, tongTien(d2), "1006", "B2"))).isIn(200, 204);
-        assertThat(trangThaiTt(g2)).isEqualTo("DA_THANH_TOAN");
-    }
-
-    @Test
-    @DisplayName("M4 IPN gia mao: sai chu ky / sai so tien / ma giao dich khong ton tai -> tu choi, khong doi trang thai")
-    void m4_ipnKhongHopLe() throws Exception {
-        String don = datDon("VI_DIEN_TU", null);
-        String gd = giaoDichMoMo(don);
-        Map<String, Object> sai = ipn(gd, tongTien(don), "0", "X1");
-        sai.put("signature", "00" + ((String) sai.get("signature")).substring(2));
-        assertThat(guiIpn(sai)).isEqualTo(400);
-        assertThat(guiIpn(ipn(gd, "1000", "0", "X2"))).isEqualTo(400);
-        assertThat(guiIpn(ipn("TT_KHONG_TON_TAI_IT", "1000", "0", "X3"))).isEqualTo(404);
-        assertThat(trangThaiTt(gd)).isEqualTo("CHO_THANH_TOAN");
-    }
-
-    @Test
-    @DisplayName("M5 Huy don roi IPN thanh cong -> CAN_HOAN_TIEN; da thanh toan roi huy -> CAN_HOAN_TIEN (khong de sot hoan tien)")
-    void m5_huyVaThanhToan() throws Exception {
-        String d1 = datDon("VI_DIEN_TU", null);
-        String g1 = giaoDichMoMo(d1);
-        assertThat(goi(put("/api/customer/orders/" + d1 + "/cancel"), customer, Map.of("lyDo", "Muốn thay đổi địa chỉ giao hàng"))
-                .getResponse().getStatus()).isEqualTo(200);
-        assertThat(guiIpn(ipn(g1, tongTien(d1), "0", "C1"))).isIn(200, 204);
-        assertThat(trangThaiTt(g1)).isEqualTo("CAN_HOAN_TIEN");
-
-        String d2 = datDon("VI_DIEN_TU", null);
-        String g2 = giaoDichMoMo(d2);
-        assertThat(guiIpn(ipn(g2, tongTien(d2), "0", "C2"))).isIn(200, 204);
-        assertThat(trangThaiTt(g2)).isEqualTo("DA_THANH_TOAN");
-        assertThat(goi(put("/api/customer/orders/" + d2 + "/cancel"), customer, Map.of("lyDo", "Muốn thay đổi địa chỉ giao hàng"))
-                .getResponse().getStatus()).isEqualTo(200);
-        assertThat(trangThaiTt(g2)).as("don da thanh toan bi huy phai cho hoan tien").isEqualTo("CAN_HOAN_TIEN");
-        // IPN lap lai sau do khong doi trang thai
-        assertThat(guiIpn(ipn(g2, tongTien(d2), "0", "C2"))).isIn(200, 204);
-        assertThat(trangThaiTt(g2)).isEqualTo("CAN_HOAN_TIEN");
     }
 
     // ================================================================== Huy don, hoan ton, voucher

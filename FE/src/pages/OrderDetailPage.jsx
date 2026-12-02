@@ -66,20 +66,9 @@ export default function OrderDetailPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    const resultCode = searchParams.get('resultCode');
-    if (resultCode === null) return;
-    if (resultCode === '0') {
-      toast('MoMo đã tiếp nhận thanh toán. Trạng thái sẽ được cập nhật sau ít giây.');
-      reload();
-    } else {
-      toast(`Thanh toán MoMo chưa thành công: ${searchParams.get('message') || 'Giao dịch bị hủy'}`, 'error');
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
     const finalPaymentStatuses = ['DA_THANH_TOAN', 'THAT_BAI', 'CAN_HOAN_TIEN', 'DA_HOAN_TIEN', 'DA_HUY'];
-    if (!['VI_DIEN_TU', 'CHUYEN_KHOAN'].includes(o?.phuongThucTt)
-      || !(searchParams.has('resultCode') || searchParams.has('vnpayReturn'))
+    if (o?.phuongThucTt !== 'CHUYEN_KHOAN'
+      || !searchParams.has('vnpayReturn')
       || finalPaymentStatuses.includes(paymentStatus?.status)) {
       return undefined;
     }
@@ -197,7 +186,7 @@ export default function OrderDetailPage() {
 
           {['VI_DIEN_TU', 'CHUYEN_KHOAN'].includes(o.phuongThucTt) && o.trangThai !== 'DA_HUY' && (
             <div className="section">
-              <h3>{o.phuongThucTt === 'VI_DIEN_TU' ? 'Thanh toán MoMo' : 'Thanh toán ngân hàng qua VNPay'}</h3>
+              <h3>{o.phuongThucTt === 'VI_DIEN_TU' ? 'Thanh toán ví điện tử' : 'Thanh toán ngân hàng qua VNPay'}</h3>
               {paymentStatus?.status === 'DA_THANH_TOAN' ? (
                 <p style={{ color: 'var(--ok)', fontWeight: 500, margin: 0 }}>✓ Đã thanh toán thành công</p>
               ) : paymentStatus?.status === 'CAN_HOAN_TIEN' ? (
@@ -214,16 +203,15 @@ export default function OrderDetailPage() {
                   Không tải được trạng thái thanh toán: {paymentStatusError}
                 </p>
               )}
-              {paymentStatus?.status !== 'DA_THANH_TOAN'
+              {o.phuongThucTt === 'CHUYEN_KHOAN'
+                && paymentStatus?.status !== 'DA_THANH_TOAN'
                 && paymentStatus?.status !== 'CAN_HOAN_TIEN'
                 && paymentStatus?.status !== 'DA_HOAN_TIEN'
                 && (!paymentStatus?.transactionId || paymentStatus?.status === 'THAT_BAI') && (
                   <button type="button" className="btn btn-primary" onClick={async () => {
                     setPaying(true);
                     try {
-                      const payment = o.phuongThucTt === 'VI_DIEN_TU'
-                        ? await orderService.createMomoPayment(ma)
-                        : await orderService.createVnPayPayment(ma);
+                      const payment = await orderService.createVnPayPayment(ma);
                       window.location.assign(payment.payUrl);
                     } catch (e) {
                       toast(errorMessage(e), 'error');
@@ -233,7 +221,7 @@ export default function OrderDetailPage() {
                   }} disabled={paying}>
                     {paying
                       ? 'Đang chuyển đến cổng thanh toán...'
-                      : o.phuongThucTt === 'VI_DIEN_TU' ? 'Thanh toán với MoMo' : 'Thanh toán qua VNPay'}
+                      : 'Thanh toán qua VNPay'}
                   </button>
               )}
               {paymentStatus?.status === 'CHO_THANH_TOAN' && paymentStatus?.transactionId && (

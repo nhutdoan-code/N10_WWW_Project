@@ -5,11 +5,10 @@ import lombok.RequiredArgsConstructor;
 import nhom10.phonenest.dto.CheckoutPaymentDto;
 import nhom10.phonenest.dto.CheckoutPaymentStatusDto;
 import nhom10.phonenest.dto.DonHangDto;
-import nhom10.phonenest.dto.MomoPaymentDto;
 import nhom10.phonenest.dto.PaymentStatusDto;
 import nhom10.phonenest.dto.VnPayIpnResponse;
 import nhom10.phonenest.dto.VnPayPaymentDto;
-import nhom10.phonenest.service.MomoPaymentService;
+import nhom10.phonenest.service.PaymentStatusService;
 import nhom10.phonenest.service.PrepaidCheckoutService;
 import nhom10.phonenest.service.VnPayPaymentService;
 import nhom10.phonenest.util.SecurityUtil;
@@ -22,12 +21,11 @@ import org.springframework.web.bind.annotation.*;
 import java.net.URI;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
 public class PaymentController {
-    private final MomoPaymentService momoPaymentService;
+    private final PaymentStatusService paymentStatusService;
     private final VnPayPaymentService vnPayPaymentService;
     private final PrepaidCheckoutService prepaidCheckoutService;
 
@@ -50,20 +48,9 @@ public class PaymentController {
         return prepaidCheckoutService.status(SecurityUtil.currentUserId(), sessionId);
     }
 
-    @PostMapping("/api/customer/orders/{ma}/momo")
-    public MomoPaymentDto createMomoPayment(@PathVariable String ma) {
-        return momoPaymentService.create(SecurityUtil.currentUserId(), ma);
-    }
-
     @GetMapping("/api/customer/orders/{ma}/payment-status")
     public PaymentStatusDto paymentStatus(@PathVariable String ma) {
-        return momoPaymentService.status(SecurityUtil.currentUserId(), ma);
-    }
-
-    @PostMapping("/api/payment/momo/ipn")
-    public ResponseEntity<Void> momoIpn(@RequestBody Map<String, Object> payload) {
-        momoPaymentService.processIpn(payload);
-        return ResponseEntity.ok().build();
+        return paymentStatusService.status(SecurityUtil.currentUserId(), ma);
     }
 
     @PostMapping("/api/customer/orders/{ma}/vnpay")

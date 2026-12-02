@@ -37,8 +37,6 @@ export const adminService = {
   cancelOrder: (ma, data) => api.put(`/admin/orders/${ma}/cancel`, data),
   markDelivered: (ma) => api.put(`/admin/orders/${ma}/mark-delivered`),
   confirmCodPayment: (ma) => api.put(`/admin/orders/${encodeURIComponent(ma)}/confirm-cod-payment`),
-  momoRefundStatus: (ma) => api.get(`/admin/orders/${ma}/momo/refund-status`),
-  refundMomoPayment: (ma) => api.post(`/admin/orders/${ma}/momo/refund`),
   vnPayRefundStatus: (ma) => api.get(`/admin/orders/${ma}/vnpay/refund-status`),
   refundVnPayPayment: (ma) => api.post(`/admin/orders/${ma}/vnpay/refund`),
 

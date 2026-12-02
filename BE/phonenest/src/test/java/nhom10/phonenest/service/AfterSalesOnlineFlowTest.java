@@ -35,7 +35,6 @@ class AfterSalesOnlineFlowTest {
     @Mock KhoService khoService;
     @Mock PhienBanSanPhamRepository phienBanRepo;
     @Mock ThanhToanRepository thanhToanRepo;
-    @Mock MomoPaymentService momo;
     @Mock VnPayPaymentService vnPay;
     @Mock AfterSalesCustomerConfirmationService customerConfirmation;
     @InjectMocks DoiTraService service;

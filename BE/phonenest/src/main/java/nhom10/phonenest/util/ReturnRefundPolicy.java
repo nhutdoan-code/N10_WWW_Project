@@ -10,7 +10,8 @@ public final class ReturnRefundPolicy {
         return switch (payment) {
             case COD -> "Chuyển khoản".equals(method);
             case CHUYEN_KHOAN -> "Phương thức thanh toán gốc".equals(method);
-            case VI_DIEN_TU -> "Phương thức thanh toán gốc".equals(method) || "Chuyển khoản".equals(method);
+            // Đơn ví điện tử cũ (MoMo đã ngừng hỗ trợ): chỉ hoàn qua chuyển khoản thủ công.
+            case VI_DIEN_TU -> "Chuyển khoản".equals(method);
         };
     }
     public static String adminMethod(PhuongThucTt payment, String structuredText) {
@@ -18,13 +19,7 @@ public final class ReturnRefundPolicy {
         return switch (payment) {
             case COD -> "CHUYEN_KHOAN";
             case CHUYEN_KHOAN -> "VNPAY";
-            case VI_DIEN_TU -> requestedBank(structuredText) ? "CHUYEN_KHOAN" : "MOMO";
+            case VI_DIEN_TU -> "CHUYEN_KHOAN";
         };
-    }
-    private static boolean requestedBank(String text) {
-        if (text == null || !text.lines().anyMatch(line -> line.startsWith("Mô tả chi tiết: "))) return false;
-        // Ignore descriptions: a customer may type arbitrary text on later lines.
-        return text.lines().takeWhile(line -> !line.startsWith("Mô tả chi tiết:"))
-                .anyMatch(line -> line.equals("Hoàn tiền đề nghị: Chuyển khoản"));
     }
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {eligible, remainingLabel} from '../src/utils/warrantyPolicy.js';
 import {proofRequired, validateForm, imageError, MAX_BYTES} from '../src/utils/afterSalesForm.js';
-const delivered = {phuongThucTt:'VI_DIEN_TU',trangThai:'DA_GIAO',ngayGiao:'2026-11-01T12:00:00',ngayKhachXacNhan:'2026-11-02T12:00:00',hanDoiTra:'2026-11-09T12:00:00',hanBaoHanh:'2027-11-02T12:00:00'};
+const delivered = {phuongThucTt:'CHUYEN_KHOAN',trangThai:'DA_GIAO',ngayGiao:'2026-11-01T12:00:00',ngayKhachXacNhan:'2026-11-02T12:00:00',hanDoiTra:'2026-11-09T12:00:00',hanBaoHanh:'2027-11-02T12:00:00'};
 const date = value => new Date(value);
 test('return includes exactly day seven but not one second later or day eight', () => {
   assert(eligible(delivered,'DOI_HANG',date('2026-11-09T12:00:00')));
@@ -45,11 +45,12 @@ test('complaint needs no order; description cannot be whitespace or out of range
   assert.deepEqual(validateForm('KHIEU_NAI',{...f,lyDo:'a'.repeat(1000)},null,null,[]),{});
 });
 test('dynamic forms require product, fields, bank account and evidence', () => {
+  const bankOrder = {...delivered,phuongThucTt:'VI_DIEN_TU'};
   const form = {maDonHang:'DH1',maPhienBan:'PB1',soLuong:1,lyDo:'a'.repeat(20),reason:'Máy lỗi',condition:'Có lỗi',fault:'Không lên nguồn',refund:'Chuyển khoản',bank:'MB',account:'12345678',holder:'NGUYEN VAN A'};
-  assert(validateForm('TRA_HANG_HOAN_TIEN',form,delivered,{soLuong:1},[]).images);
-  assert(validateForm('TRA_HANG_HOAN_TIEN',{...form,account:'bad'},delivered,{soLuong:1},[{}]).account);
-  assert(validateForm('TRA_HANG_HOAN_TIEN',form,delivered,null,[{}]).maPhienBan);
-  assert.deepEqual(validateForm('TRA_HANG_HOAN_TIEN',form,delivered,{soLuong:1},[{}]),{});
+  assert(validateForm('TRA_HANG_HOAN_TIEN',form,bankOrder,{soLuong:1},[]).images);
+  assert(validateForm('TRA_HANG_HOAN_TIEN',{...form,account:'bad'},bankOrder,{soLuong:1},[{}]).account);
+  assert(validateForm('TRA_HANG_HOAN_TIEN',form,bankOrder,null,[{}]).maPhienBan);
+  assert.deepEqual(validateForm('TRA_HANG_HOAN_TIEN',form,bankOrder,{soLuong:1},[{}]),{});
 });
 
 test('warranty requires appearance and fault, not IMEI or serial', () => {
@@ -222,9 +223,17 @@ test('V14 VNPay original only; COD bank only; unknown channel is rejected', asyn
   assert(validateForm('TRA_HANG_HOAN_TIEN',f,{...vn,phuongThucTt:null},{soLuong:1},[{}]).refund);
   assert.equal(adminRefundMethod('CHUYEN_KHOAN',{'Hoàn tiền đề nghị':'Chuyển khoản'}),'VNPAY');
   assert.equal(adminRefundMethod('COD',{}),'CHUYEN_KHOAN');
-  assert.equal(adminRefundMethod('VI_DIEN_TU',{}),'MOMO');
+  assert.equal(adminRefundMethod('VI_DIEN_TU',{}),'CHUYEN_KHOAN');
   assert.equal(adminRefundMethod('VI_DIEN_TU',{'Hoàn tiền đề nghị':'Chuyển khoản'}),'CHUYEN_KHOAN');
   assert.equal(adminRefundMethod(null,{}),null);
   assert.equal(normalizeHolder('Đỗ Thị Ánh'),'DO THI ANH');
   assert(!validHolder('ĐỖ THỊ ÁNH'));
+});
+
+test('legacy wallet (MoMo) orders are refunded by bank transfer only', async () => {
+  const {refundOptions} = await import('../src/utils/afterSalesForm.js');
+  const {adminRefundMethod} = await import('../src/utils/afterSalesAdmin.js');
+  const wallet = {...delivered,phuongThucTt:'VI_DIEN_TU'};
+  assert.deepEqual(refundOptions(wallet),['Chuyển khoản']);
+  assert.equal(adminRefundMethod('VI_DIEN_TU',{'Hoàn tiền đề nghị':'Phương thức thanh toán gốc'}),'CHUYEN_KHOAN');
 });

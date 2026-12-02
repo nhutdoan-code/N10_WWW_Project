@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** Hoàn tiền đổi trả: kết hợp điều chỉnh số tiền (hậu mãi V2) với hoàn tự động qua MoMo/VNPay. */
+/** Hoàn tiền đổi trả: kết hợp điều chỉnh số tiền (hậu mãi V2) với hoàn tự động qua VNPay. */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class DoiTraRefundGatewayTest {
@@ -34,7 +34,6 @@ class DoiTraRefundGatewayTest {
     @Mock KhoService khoService;
     @Mock PhienBanSanPhamRepository phienBanRepo;
     @Mock ThanhToanRepository thanhToanRepo;
-    @Mock MomoPaymentService momo;
     @Mock VnPayPaymentService vnPay;
     @Mock AfterSalesCustomerConfirmationService customerConfirmation;
     @InjectMocks DoiTraService service;
@@ -90,14 +89,15 @@ class DoiTraRefundGatewayTest {
     }
 
     @Test
-    void momoRefundSendsAdjustedAmountWithoutManualReference() {
+    void legacyWalletOrderIsRefundedManuallyByBankTransfer() {
         paidBy(PhuongThucTt.VI_DIEN_TU);
-        when(momo.refund(eq("DH1"), any(), eq("YC1"))).thenReturn("MOMO-RF-1");
 
-        DoiTraDto dto = service.ghiNhanHoanTien("YC1", req("MOMO", null, new BigDecimal("800000"), "Trầy xước"), "AD1");
+        // MoMo đã ngừng hỗ trợ: không còn hoàn tự động qua cổng ví.
+        assertThrows(AppException.class, () -> service.ghiNhanHoanTien("YC1", req("MOMO", null, null, null), "AD1"));
+        DoiTraDto dto = service.ghiNhanHoanTien("YC1", req("CHUYEN_KHOAN", "CK-W1", new BigDecimal("800000"), "Trầy xước"), "AD1");
 
-        verify(momo).refund("DH1", new BigDecimal("800000"), "YC1");
-        assertEquals("MOMO-RF-1", dto.maGiaoDichHoanTien());
+        verifyNoInteractions(vnPay);
+        assertEquals("CK-W1", dto.maGiaoDichHoanTien());
         assertNotNull(dto.ngayHoanTien());
         assertEquals(0, new BigDecimal("800000").compareTo(dto.soTienHoanDuKien()));
     }
@@ -131,7 +131,7 @@ class DoiTraRefundGatewayTest {
         var ex = assertThrows(AppException.class, () -> service.ghiNhanHoanTien("YC1", req("CHUYEN_KHOAN", "CK-1", null, null), "AD1"));
         assertEquals(org.springframework.http.HttpStatus.CONFLICT, ex.getStatus());
         assertNull(y.getNgayHoanTien());
-        verifyNoInteractions(momo, vnPay, nhatKy);
+        verifyNoInteractions(vnPay, nhatKy);
     }
 
     @Test
@@ -145,7 +145,7 @@ class DoiTraRefundGatewayTest {
         paidBy(PhuongThucTt.COD);
         assertThrows(AppException.class, () -> service.ghiNhanHoanTien("YC1", req("CHUYEN_KHOAN", " ", null, null), "AD1"));
         assertThrows(AppException.class, () -> service.ghiNhanHoanTien("YC1", req("MOMO", null, null, null), "AD1"));
-        verifyNoInteractions(momo, vnPay);
+        verifyNoInteractions(vnPay);
 
         DoiTraDto dto = service.ghiNhanHoanTien("YC1", req("CHUYEN_KHOAN", "CK-1", null, null), "AD1");
         assertEquals("CK-1", dto.maGiaoDichHoanTien());

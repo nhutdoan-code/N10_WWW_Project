@@ -29,7 +29,8 @@ export const PAYMENT_METHODS = [
   { value: 'VI_DIEN_TU', label: 'Ví điện tử' },
 ];
 
-export const CHECKOUT_PAYMENT_METHODS = PAYMENT_METHODS;
+// VI_DIEN_TU (MoMo) đã ngừng hỗ trợ: chỉ giữ nhãn để hiển thị đơn cũ, không cho chọn khi đặt hàng.
+export const CHECKOUT_PAYMENT_METHODS = PAYMENT_METHODS.filter((m) => m.value !== 'VI_DIEN_TU');
 
 export const ORDER_STATUS = {
   CHO_THANH_TOAN: 'Chờ thanh toán',

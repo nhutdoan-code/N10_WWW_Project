@@ -31,7 +31,6 @@ public class DoiTraService {
     private final KhoService khoService;
     private final PhienBanSanPhamRepository phienBanRepo;
     private final ThanhToanRepository thanhToanRepo;
-    private final MomoPaymentService momoPaymentService;
     private final VnPayPaymentService vnPayPaymentService;
     private final AfterSalesCustomerConfirmationService customerConfirmation;
 
@@ -391,7 +390,7 @@ public class DoiTraService {
             throw new AppException(HttpStatus.CONFLICT, "Xác nhận đã nhận và nhập kho sản phẩm trước khi ghi nhận hoàn tiền");
         }
         String method = request.hinhThuc().trim().toUpperCase(Locale.ROOT);
-        if (!Set.of("MOMO", "VNPAY", "CHUYEN_KHOAN", "TIEN_MAT", "KHAC").contains(method)) {
+        if (!Set.of("VNPAY", "CHUYEN_KHOAN", "TIEN_MAT", "KHAC").contains(method)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Hình thức hoàn tiền không hợp lệ");
         }
         boolean vnPayDangXuLy = "DANG_HOAN_TIEN".equals(y.getTrangThaiHoanVnPay());
@@ -458,12 +457,7 @@ public class DoiTraService {
         Map<String, Object> truoc = snapshot(y);
         String maGiaoDich;
         LocalDateTime ngayHoan;
-        if ("MOMO".equals(method)) {
-            // Hoàn thật qua MoMo; requestId cố định theo mã yêu cầu nên gửi lại không bị hoàn trùng.
-            maGiaoDich = momoPaymentService.refund(
-                    y.getDonHang().getMaDonHang(), soTienHoan, y.getMaYeuCau());
-            ngayHoan = now;
-        } else if ("VNPAY".equals(method)) {
+        if ("VNPAY".equals(method)) {
             VnPayPaymentService.ReturnRefundResult result = vnPayPaymentService.refundReturn(y, soTienHoan, adminId);
             y.setTrangThaiHoanVnPay(result.status());
             y.setThongBaoHoanVnPay(result.message());

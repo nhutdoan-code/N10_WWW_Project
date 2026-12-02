@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
@@ -23,11 +24,10 @@ class PrepaidCheckoutServiceTest {
     private static final String SESSION_ID = "PC001";
     private static final String IDEMPOTENCY_KEY = "123e4567-e89b-42d3-a456-426614174000";
     private static final BigDecimal AMOUNT = new BigDecimal("500000");
+    private static final LocalDateTime CREATE_DATE = LocalDateTime.of(2026, 12, 1, 10, 0);
 
     @Mock
     private CheckoutPaymentSessionService sessionService;
-    @Mock
-    private MomoPaymentService momoPaymentService;
     @Mock
     private VnPayPaymentService vnPayPaymentService;
     @InjectMocks
@@ -38,8 +38,9 @@ class PrepaidCheckoutServiceTest {
         PhienThanhToan session = pendingSession();
         when(sessionService.prepare(CUSTOMER_ID, IDEMPOTENCY_KEY, checkout(), null)).thenReturn(session);
         AppException timeout = new AppException(
-                HttpStatus.BAD_GATEWAY, "MoMo chưa phản hồi", "PAYMENT_PROVIDER_UNCERTAIN");
-        when(momoPaymentService.createCheckoutPayment(SESSION_ID, AMOUNT)).thenThrow(timeout);
+                HttpStatus.BAD_GATEWAY, "VNPay chưa phản hồi", "PAYMENT_PROVIDER_UNCERTAIN");
+        when(sessionService.getOrCreateVnPayCreateDate(SESSION_ID)).thenReturn(CREATE_DATE);
+        when(vnPayPaymentService.createCheckoutPayment(SESSION_ID, AMOUNT, "127.0.0.1", CREATE_DATE)).thenThrow(timeout);
 
         assertThatThrownBy(() -> service.start(CUSTOMER_ID, IDEMPOTENCY_KEY, checkout(), null, "127.0.0.1"))
                 .isSameAs(timeout);
@@ -51,8 +52,9 @@ class PrepaidCheckoutServiceTest {
     void definitiveProviderFailureMarksSessionFailed() {
         PhienThanhToan session = pendingSession();
         when(sessionService.prepare(CUSTOMER_ID, IDEMPOTENCY_KEY, checkout(), null)).thenReturn(session);
-        AppException rejected = new AppException(HttpStatus.BAD_GATEWAY, "MoMo từ chối tạo thanh toán");
-        when(momoPaymentService.createCheckoutPayment(SESSION_ID, AMOUNT)).thenThrow(rejected);
+        AppException rejected = new AppException(HttpStatus.BAD_GATEWAY, "VNPay từ chối tạo thanh toán");
+        when(sessionService.getOrCreateVnPayCreateDate(SESSION_ID)).thenReturn(CREATE_DATE);
+        when(vnPayPaymentService.createCheckoutPayment(SESSION_ID, AMOUNT, "127.0.0.1", CREATE_DATE)).thenThrow(rejected);
 
         assertThatThrownBy(() -> service.start(CUSTOMER_ID, IDEMPOTENCY_KEY, checkout(), null, "127.0.0.1"))
                 .isSameAs(rejected);
@@ -61,7 +63,7 @@ class PrepaidCheckoutServiceTest {
     }
 
     private static DonHangDto.Checkout checkout() {
-        return new DonHangDto.Checkout(PhuongThucTt.VI_DIEN_TU, "DC001", null, null, null, null);
+        return new DonHangDto.Checkout(PhuongThucTt.CHUYEN_KHOAN, "DC001", null, null, null, null);
     }
 
     private static PhienThanhToan pendingSession() {

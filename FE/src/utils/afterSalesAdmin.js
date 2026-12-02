@@ -73,7 +73,7 @@ export function parseRequestText(text) {
 export function adminRefundMethod(payment, fields = {}) {
   if (payment === 'COD') return 'CHUYEN_KHOAN';
   if (payment === 'CHUYEN_KHOAN') return 'VNPAY';
-  if (payment === 'VI_DIEN_TU') return fields['Hoàn tiền đề nghị'] === 'Chuyển khoản' ? 'CHUYEN_KHOAN' : 'MOMO';
+  if (payment === 'VI_DIEN_TU') return 'CHUYEN_KHOAN';
   return null;
 }
 export const REJECT_REASONS = ['Quá hạn chính sách','Không đủ điều kiện','Minh chứng không hợp lệ','Sản phẩm không khớp','Khác'];

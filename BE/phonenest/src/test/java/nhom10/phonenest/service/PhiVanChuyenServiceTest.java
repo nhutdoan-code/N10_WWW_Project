@@ -83,8 +83,8 @@ class PhiVanChuyenServiceTest {
         assertThat(cod.phuPhiCod()).isEqualByComparingTo("15000");
         assertThat(cod.tongPhi()).isEqualByComparingTo("115000");
 
-        KetQuaPhiVanChuyen momo = PhiVanChuyenService.tinh(khongFreeship, LoaiDiaBan.PHUONG, vnd(20_000_000), PhuongThucTt.VI_DIEN_TU, SANG_THU_TU);
-        assertThat(momo.phuPhiCod()).isEqualByComparingTo("0");
+        KetQuaPhiVanChuyen online = PhiVanChuyenService.tinh(khongFreeship, LoaiDiaBan.PHUONG, vnd(20_000_000), PhuongThucTt.CHUYEN_KHOAN, SANG_THU_TU);
+        assertThat(online.phuPhiCod()).isEqualByComparingTo("0");
     }
 
     @Test

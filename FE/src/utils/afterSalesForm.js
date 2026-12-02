@@ -64,8 +64,8 @@ export const evidenceHint = (type, reason, condition) => {
   if (proofRequired(type,reason,condition)) return 'Bắt buộc: chụp mặt trước, mặt sau và vị trí lỗi.';
   return 'Không bắt buộc; có thể thêm ảnh để cửa hàng dễ kiểm tra.';
 };
-export const refundOptions = order => order?.phuongThucTt === 'COD' ? ['Chuyển khoản'] : order?.phuongThucTt === 'CHUYEN_KHOAN' ? ['Phương thức thanh toán gốc'] : order?.phuongThucTt === 'VI_DIEN_TU' ? REFUNDS : [];
-export const REFUNDS = ['Phương thức thanh toán gốc', 'Chuyển khoản'];
+// Đơn ví điện tử cũ (MoMo đã ngừng hỗ trợ) được hoàn qua chuyển khoản như COD.
+export const refundOptions = order => ['COD', 'VI_DIEN_TU'].includes(order?.phuongThucTt) ? ['Chuyển khoản'] : order?.phuongThucTt === 'CHUYEN_KHOAN' ? ['Phương thức thanh toán gốc'] : [];
 export const warrantyAppearanceWarning = appearance => ['Rơi vỡ','Vào nước'].includes(appearance) ? 'Hư hỏng do rơi vỡ/vào nước có thể không thuộc diện bảo hành miễn phí; cửa hàng sẽ báo phí sau khi kiểm tra.' : '';
 export const APPEARANCES = ['Bình thường', 'Trầy xước', 'Rơi vỡ', 'Vào nước', 'Khác'];
 export const TOPICS = ['Giao hàng', 'Thái độ nhân viên', 'Giá/khuyến mãi', 'Sản phẩm', 'Khác'];

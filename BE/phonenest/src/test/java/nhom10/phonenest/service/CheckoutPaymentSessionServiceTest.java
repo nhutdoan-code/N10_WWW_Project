@@ -11,6 +11,7 @@ import nhom10.phonenest.enums.LoaiDoiTuongAudit;
 import nhom10.phonenest.enums.PhuongThucTt;
 import nhom10.phonenest.enums.TrangThaiDonHang;
 import nhom10.phonenest.enums.TrangThaiPhienThanhToan;
+import nhom10.phonenest.exception.AppException;
 import nhom10.phonenest.repository.KhachHangRepository;
 import nhom10.phonenest.repository.PhienThanhToanRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -71,12 +73,12 @@ class CheckoutPaymentSessionServiceTest {
                 nhatKyHoatDongService);
         customer = new KhachHang();
         customer.setMaKh(CUSTOMER_ID);
-        checkout = new DonHangDto.Checkout(PhuongThucTt.VI_DIEN_TU, "DC001", null, null, null, null);
+        checkout = new DonHangDto.Checkout(PhuongThucTt.CHUYEN_KHOAN, "DC001", null, null, null, null);
     }
 
     @Test
     void checkoutStartPersistsSessionWithoutCreatingOrder() {
-        when(thanhToanService.xemTruoc(CUSTOMER_ID, "DC001", null, null, PhuongThucTt.VI_DIEN_TU))
+        when(thanhToanService.xemTruoc(CUSTOMER_ID, "DC001", null, null, PhuongThucTt.CHUYEN_KHOAN))
                 .thenReturn(preview());
         when(sessionRepository.findByKhachHangMaKhAndIdempotencyKey(CUSTOMER_ID, IDEMPOTENCY_KEY))
                 .thenReturn(Optional.empty());
@@ -94,13 +96,22 @@ class CheckoutPaymentSessionServiceTest {
     }
 
     @Test
+    void walletCheckoutIsNoLongerAccepted() {
+        DonHangDto.Checkout wallet = new DonHangDto.Checkout(PhuongThucTt.VI_DIEN_TU, "DC001", null, null, null, null);
+
+        assertThatThrownBy(() -> service.prepare(CUSTOMER_ID, IDEMPOTENCY_KEY, wallet, null))
+                .isInstanceOf(AppException.class);
+        verifyNoInteractions(sessionRepository, orderFinalizer);
+    }
+
+    @Test
     void failedProviderCallbackMarksSessionFailedWithoutCreatingOrder() {
         PhienThanhToan session = pendingSession();
         when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
         when(sessionRepository.findByMaPhienThanhToanForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
 
         var result = service.processCallback(
-                SESSION_ID, PhuongThucTt.VI_DIEN_TU, AMOUNT, false, "MOMO-TXN-1");
+                SESSION_ID, PhuongThucTt.CHUYEN_KHOAN, AMOUNT, false, "VNPAY-TXN-FAILED");
 
         assertThat(result).hasValueSatisfying(callback ->
                 assertThat(callback.status()).isEqualTo(CheckoutPaymentCallbackResult.Status.PAYMENT_FAILED));
@@ -203,7 +214,7 @@ class CheckoutPaymentSessionServiceTest {
     private DonHangDto orderDto() {
         LocalDateTime now = LocalDateTime.now();
         return new DonHangDto(
-                "DH001", CUSTOMER_ID, null, null, now, PhuongThucTt.VI_DIEN_TU,
+                "DH001", CUSTOMER_ID, null, null, now, PhuongThucTt.CHUYEN_KHOAN,
                 TrangThaiDonHang.CHO_XAC_NHAN, AMOUNT, BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, AMOUNT, "Address", now, null, "Customer",
                 null, null, null, null, List.of());

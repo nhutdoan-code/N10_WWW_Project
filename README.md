@@ -41,7 +41,7 @@ PhoneNest là website thương mại điện tử bán điện thoại và phụ
 - Duyệt sản phẩm theo danh mục cây; tìm kiếm và lọc theo hãng, loại, khoảng giá, RAM, bộ nhớ, còn hàng, đánh giá; sắp xếp theo giá/mới/bán chạy.
 - Trang chi tiết có chọn phiên bản (màu, RAM/ROM) và ảnh hiển thị theo màu; so sánh tối đa nhiều sản phẩm; danh sách yêu thích.
 - Giỏ hàng cho khách vãng lai, tự đồng bộ khi đăng nhập (giới hạn theo tồn kho).
-- Thanh toán **COD, MoMo, VNPay**; phí vận chuyển theo 4 vùng và ngày giao dự kiến; voucher giảm tiền/giảm % có trần, voucher vận chuyển, voucher khách hàng mới.
+- Thanh toán **COD, VNPay**; phí vận chuyển theo 4 vùng và ngày giao dự kiến; voucher giảm tiền/giảm % có trần, voucher vận chuyển, voucher khách hàng mới.
 - Theo dõi đơn hàng, xem hóa đơn, hủy đơn, xác nhận đã nhận hàng.
 - Hậu mãi: yêu cầu đổi trả, bảo hành, khiếu nại; xác nhận kết quả xử lý (tự đóng sau 3 ngày).
 - Đánh giá, hỏi đáp sản phẩm; nhận thông báo, bấm thông báo mở đúng trang liên quan.
@@ -52,7 +52,7 @@ PhoneNest là website thương mại điện tử bán điện thoại và phụ
 - Quản lý sản phẩm, phiên bản, hình ảnh, thương hiệu, danh mục cha/con.
 - Phê duyệt bán cho từng phiên bản: phiên bản chỉ được bán khi đã duyệt và giá/cấu hình khớp dữ liệu đã duyệt.
 - Quản lý kho (nhập kho, điều chỉnh, sổ biến động kho `BienDongKho`).
-- Quản lý đơn hàng, lọc theo trạng thái, xác nhận chuyển khoản, thu tiền COD, hoàn tiền MoMo/VNPay.
+- Quản lý đơn hàng, lọc theo trạng thái, xác nhận chuyển khoản, thu tiền COD, hoàn tiền VNPay.
 - Quản lý khuyến mãi, phí vận chuyển, tài khoản (khóa/mở khóa).
 - Xử lý hậu mãi: kiểm tra/xác minh, duyệt, giao máy đổi, thu chênh lệch, nhập lại kho hoặc cách ly hàng trả.
 - Nhật ký hoạt động quản trị (ai sửa gì, giá trị trước/sau).
@@ -61,7 +61,7 @@ PhoneNest là website thương mại điện tử bán điện thoại và phụ
 - Chống bán vượt tồn kho bằng khóa bi quan (`SELECT … FOR UPDATE`), khóa theo thứ tự cố định để tránh deadlock.
 - Chống tạo trùng đơn khi bấm Đặt hàng nhiều lần bằng **Idempotency-Key**.
 - Giới hạn lượt dùng voucher an toàn khi nhiều đơn đặt cùng lúc.
-- Xác thực chữ ký, partner code và số tiền của IPN MoMo/VNPay; đơn trả trước chỉ được tạo sau khi IPN xác nhận thanh toán.
+- Xác thực chữ ký, partner code và số tiền của IPN VNPay; đơn trả trước chỉ được tạo sau khi IPN xác nhận thanh toán.
 - Giới hạn tần suất gửi OTP, không ghi OTP/nội dung email ra log.
 
 ---
@@ -74,7 +74,7 @@ PhoneNest là website thương mại điện tử bán điện thoại và phụ
 | AI | Spring AI 1.1.0: Google Gemini (chat), Ollama `bge-m3` (embedding, 1024 chiều), Ollama `qwen2.5:7b` (chat dự phòng), vector store MariaDB |
 | Cơ sở dữ liệu | MariaDB (khuyến nghị ≥ 11.7 để dùng kiểu `VECTOR`; nhóm dùng 12.3) |
 | Frontend | React 19, Vite 8, React Router 7, Axios, xlsx (xuất Excel) |
-| Thanh toán | MoMo sandbox, VNPay sandbox |
+| Thanh toán | VNPay sandbox |
 | Kiểm thử | JUnit 5, Mockito, Spring Boot Test; `node --test` cho FE; Playwright cho E2E |
 
 ---
@@ -196,7 +196,6 @@ Backend đọc theo thứ tự: biến môi trường → `BE/phonenest/applicat
 | `GEMINI_MODEL` | không | Mặc định `gemini-3.8-flash` |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_CHAT_MODEL` | không | Mặc định `http://127.0.0.1:11434`, `bge-m3`, `qwen2.5:7b` |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `APP_MAIL_FROM` | khi gửi OTP | SMTP (mặc định Gmail, cổng 587) |
-| `MOMO_PARTNER_CODE`, `MOMO_ACCESS_KEY`, `MOMO_SECRET_KEY`, `MOMO_REDIRECT_URL`, `MOMO_IPN_URL` | khi dùng MoMo | Thông tin merchant sandbox; IPN phải là URL HTTPS công khai |
 | `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_RETURN_URL`, `VNPAY_IPN_URL`, `VNPAY_SERVER_IP` | khi dùng VNPay | Thông tin merchant sandbox VNPay |
 | `TRACKING_RETENTION_DAYS` | không | Số ngày giữ dữ liệu hành vi, mặc định 90 |
 
@@ -257,7 +256,7 @@ npm test
 |---|---|
 | [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) | Tài liệu REST API |
 | [`DB/README.md`](DB/README.md) | Cấu trúc database, thứ tự migration, cách import an toàn |
-| [`docs/HUONG_DAN_CAU_HINH_LOCAL.md`](docs/HUONG_DAN_CAU_HINH_LOCAL.md) | Cấu hình môi trường local, MoMo/VNPay sandbox |
+| [`docs/HUONG_DAN_CAU_HINH_LOCAL.md`](docs/HUONG_DAN_CAU_HINH_LOCAL.md) | Cấu hình môi trường local, VNPay sandbox |
 | [`HUONG_DAN_HAU_MAI_NHOM10.md`](HUONG_DAN_HAU_MAI_NHOM10.md) | Luồng đổi trả, bảo hành, khiếu nại |
 | [`docs/CHINH_SACH_UPLOAD_MO_COI.md`](docs/CHINH_SACH_UPLOAD_MO_COI.md) | Chính sách dọn ảnh upload không còn dùng |
 

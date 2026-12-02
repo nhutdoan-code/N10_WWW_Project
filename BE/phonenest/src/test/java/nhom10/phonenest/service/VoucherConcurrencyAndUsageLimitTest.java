@@ -848,11 +848,11 @@ public class VoucherConcurrencyAndUsageLimitTest {
     }
 
     @Test
-    @DisplayName("TC17: Checkout MoMo chưa thanh toán -> không tạo đơn hoặc chiếm lượt voucher")
+    @DisplayName("TC17: Checkout online chưa thanh toán -> không tạo đơn hoặc chiếm lượt voucher")
     void tc17_onlineCheckoutDoesNotConsumeVoucherBeforePayment() {
-        KhuyenMai km = createStandardVoucher("MOMO_VOUCHER", LoaiKhuyenMai.DON_HANG, 10, 0, 1);
+        KhuyenMai km = createStandardVoucher("ONLINE_VOUCHER", LoaiKhuyenMai.DON_HANG, 10, 0, 1);
         DonHangDto.Checkout req = new DonHangDto.Checkout(
-                PhuongThucTt.VI_DIEN_TU, "DC001", "MOMO_VOUCHER", null, "PB001", 1
+                PhuongThucTt.CHUYEN_KHOAN, "DC001", "ONLINE_VOUCHER", null, "PB001", 1
         );
 
         assertThatThrownBy(() -> datHang("KH001", req))
@@ -868,9 +868,9 @@ public class VoucherConcurrencyAndUsageLimitTest {
     @Test
     @DisplayName("TC18: Checkout online chưa xác nhận -> tồn kho và voucher được giữ nguyên")
     void tc18_unconfirmedOnlineCheckoutPreservesStockAndVoucher() {
-        KhuyenMai km = createStandardVoucher("MOMO_FAIL_KM", LoaiKhuyenMai.DON_HANG, 10, 0, 1);
+        KhuyenMai km = createStandardVoucher("ONLINE_FAIL_KM", LoaiKhuyenMai.DON_HANG, 10, 0, 1);
         DonHangDto.Checkout req = new DonHangDto.Checkout(
-                PhuongThucTt.VI_DIEN_TU, "DC001", "MOMO_FAIL_KM", null, "PB001", 1
+                PhuongThucTt.CHUYEN_KHOAN, "DC001", "ONLINE_FAIL_KM", null, "PB001", 1
         );
 
         int stockBefore = pb1.getSoLuongTon();
@@ -960,7 +960,7 @@ public class VoucherConcurrencyAndUsageLimitTest {
     @DisplayName("TC21: Regression: direct online checkout cannot create an unpaid order")
     void tc21_regressionOnlineCheckoutRequiresPaymentFirst() {
         DonHangDto.Checkout req = new DonHangDto.Checkout(
-                PhuongThucTt.VI_DIEN_TU, "DC001", null, null, "PB001", 1
+                PhuongThucTt.CHUYEN_KHOAN, "DC001", null, null, "PB001", 1
         );
 
         assertThatThrownBy(() -> datHang("KH001", req))

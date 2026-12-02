@@ -15,7 +15,6 @@ export const orderService = {
     }
   ),
   checkoutPaymentStatus: (sessionId) => api.get(`/customer/checkout/payment/${sessionId}`),
-  createMomoPayment: (ma) => api.post(`/customer/orders/${ma}/momo`),
   createVnPayPayment: (ma) => api.post(`/customer/orders/${ma}/vnpay`),
   paymentStatus: (ma) => api.get(`/customer/orders/${ma}/payment-status`),
   list: () => api.get('/customer/orders'),

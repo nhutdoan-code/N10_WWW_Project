@@ -200,19 +200,17 @@ export default function AdminReturnsPage() {
     }
     const method = adminRefundMethod(workflow?.payment, fields);
     if (!method) return;
-    const automatic = ['MOMO', 'VNPAY'].includes(method);
+    const automatic = method === 'VNPAY';
     if (!automatic && !refundReference.trim()) return;
     const retryingVnPay = method === 'VNPAY' && detail.trangThaiHoanVnPay === 'DANG_HOAN_TIEN';
     const ceiling = Number(detail.soTienHoanDuKien || 0);
     const amount = retryingVnPay ? ceiling : Number(refundAmount || ceiling);
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > ceiling || (amount < ceiling && !adjustment.trim())) { toast('Kiểm tra số tiền và lý do điều chỉnh','error'); return; }
-    const confirmMessage = method === 'MOMO'
-      ? `Yêu cầu MoMo hoàn ${money(amount)} về giao dịch gốc? Chỉ ghi nhận thành công khi MoMo xác nhận.`
-      : method === 'VNPAY'
-        ? retryingVnPay
-          ? `Tra cứu VNPay kết quả của yêu cầu hoàn ${money(amount)} đã gửi? Hệ thống chỉ kiểm tra trạng thái, không gửi thêm lệnh hoàn.`
-          : `Gửi VNPay yêu cầu hoàn ${money(amount)} cho giao dịch gốc?`
-        : `Xác nhận đã chuyển thực tế ${money(amount)} qua ${method}?`;
+    const confirmMessage = method === 'VNPAY'
+      ? retryingVnPay
+        ? `Tra cứu VNPay kết quả của yêu cầu hoàn ${money(amount)} đã gửi? Hệ thống chỉ kiểm tra trạng thái, không gửi thêm lệnh hoàn.`
+        : `Gửi VNPay yêu cầu hoàn ${money(amount)} cho giao dịch gốc?`
+      : `Xác nhận đã chuyển thực tế ${money(amount)} qua ${method}?`;
     if (!window.confirm(confirmMessage)) return;
     setBusy(true);
     try {
@@ -241,7 +239,7 @@ export default function AdminReturnsPage() {
   const statCards = [['waiting','Chờ tiếp nhận',summary?.waiting ?? '—'],['processing','Đang xử lý',summary?.processing ?? '—'],['open','Cần duyệt / xử lý',summary?.open ?? '—'],['overdue','Quá hạn phản hồi',summary?.overdue ?? '—'],['today','Hoàn tất hôm nay',summary?.completedToday ?? '—'],['','Tổng yêu cầu',summary?.total ?? '—']];
   return <div className="after-sales-admin">
     <h2>Quản lý hậu mãi</h2>
-    <p className="muted">Quản lý yêu cầu đổi/trả, bảo hành và khiếu nại. Hoàn tiền MoMo và VNPay được gửi qua API; chuyển khoản/nghiệp vụ khác cần xác nhận đối soát thủ công.</p>
+    <p className="muted">Quản lý yêu cầu đổi/trả, bảo hành và khiếu nại. Hoàn tiền VNPay được gửi qua API; chuyển khoản/nghiệp vụ khác cần xác nhận đối soát thủ công.</p>
     {loading && <p className="muted">Đang tải dữ liệu...</p>}
     {error && <p className="error">{error} <button className="btn" onClick={reload}>Tải lại</button></p>}
     {!loading && !error && data && <>
@@ -335,20 +333,20 @@ export default function AdminReturnsPage() {
         {detail.source==='return'&&detail.loai==='TRA_HANG_HOAN_TIEN'&&(actions.some(a=>a.action==='REFUND')||detail.ngayHoanTien)&&(()=>{
           // Hình thức hoàn do giao dịch gốc quyết định (backend kiểm tra lại bằng ReturnRefundPolicy).
           const method = adminRefundMethod(workflow?.payment, fields);
-          const automatic = ['MOMO','VNPAY'].includes(method);
+          const automatic = method==='VNPAY';
           const retryingVnPay = method==='VNPAY'&&detail.trangThaiHoanVnPay==='DANG_HOAN_TIEN';
           const paymentBlocked = !method || (workflow?.payment==='COD' && !workflow?.codPaid);
           return <section id="after-sales-refund-form" className="as-work-block"><h4>Đối soát hoàn tiền</h4>{detail.ngayHoanTien?<p>Đã ghi nhận {money(refundBase)} qua {detail.hinhThucHoanTien} · Mã: {detail.maGiaoDichHoanTien} · {formatAdminDate(detail.ngayHoanTien)}</p>:<>
             {paymentBlocked ? <p className="error" role="alert">{workflow?.payment==='COD'?'Đơn COD chưa được xác nhận thu đủ tiền. Vào Quản lý đơn hàng để đối soát trước khi hoàn tiền.':'Chưa có dữ liệu thanh toán. Cần đối soát trước khi hoàn tiền.'}</p> : <>
-            <p className="muted">{method==='MOMO'?'Hệ thống gọi API MoMo để hoàn tiền về giao dịch đã thanh toán.':method==='VNPAY'?'Hệ thống gửi yêu cầu hoàn (toàn phần hoặc một phần) tới VNPay. Chỉ ghi nhận hoàn tất khi VNPay xác nhận.':'Chuyển tiền bên ngoài hệ thống trước, sau đó nhập mã giao dịch để lưu đối soát.'}</p>
+            <p className="muted">{method==='VNPAY'?'Hệ thống gửi yêu cầu hoàn (toàn phần hoặc một phần) tới VNPay. Chỉ ghi nhận hoàn tất khi VNPay xác nhận.':'Chuyển tiền bên ngoài hệ thống trước, sau đó nhập mã giao dịch để lưu đối soát.'}</p>
             {detail.trangThaiHoanVnPay&&<p>VNPay: <strong>{detail.trangThaiHoanVnPay==='DANG_HOAN_TIEN'?'Đang chờ VNPay xác nhận':'Chưa hoàn được, có thể gửi lại'}</strong>{detail.maYeuCauHoanVnPay&&<> · Mã yêu cầu: <code>{detail.maYeuCauHoanVnPay}</code></>}{detail.thongBaoHoanVnPay?` · ${detail.thongBaoHoanVnPay}`:''}</p>}
             <label>{retryingVnPay?'Số tiền đã gửi VNPay':'Giá trị đủ điều kiện'}: {money(refundBase)}</label>
             {!retryingVnPay&&<><label>Số tiền thực hoàn (VNĐ)<MoneyInput value={refundAmount} placeholder={refundBase.toLocaleString('vi-VN')} onChange={setRefundAmount} aria-label="Số tiền thực hoàn" /></label><p>Giá trị sau ưu đãi {money(refundBase)} − phí/điều chỉnh {money(Math.max(0,refundBase-Number(refundAmount||refundBase)))} = {money(refundAmount||refundBase)}</p>{Number(refundAmount||refundBase)<refundBase&&<label>Lý do điều chỉnh *<textarea maxLength={500} value={adjustment} onChange={e=>setAdjustment(e.target.value)}/></label>}</>}
-            <p><b>Hình thức:</b> {method==='VNPAY'?'VNPay (giao dịch gốc)':method==='MOMO'?'MoMo (giao dịch gốc)':'Chuyển khoản'}</p>
+            <p><b>Hình thức:</b> {method==='VNPAY'?'VNPay (giao dịch gốc)':'Chuyển khoản'}</p>
             {method==='VNPAY'&&fields['Hoàn tiền đề nghị']==='Chuyển khoản'&&<p className="muted">Yêu cầu cũ có đề nghị chuyển khoản. Chính sách hiện tại chỉ hoàn về VNPay gốc; cần thông báo cho khách trước khi xử lý.</p>}
             {!automatic&&<><label>Mã giao dịch *<input maxLength={150} value={refundReference} onChange={e=>setRefundReference(e.target.value)}/></label><label>Thời điểm hoàn thực tế (để trống = hiện tại)<input type="datetime-local" value={refundDate} onChange={e=>setRefundDate(e.target.value)}/></label></>}
             <label>Ghi chú hoàn tiền (không bắt buộc)<textarea rows="3" maxLength={500} value={refundNote} onChange={e=>setRefundNote(e.target.value)} placeholder="Ví dụ: Hoàn đủ tiền theo giao dịch, khách xác nhận tài khoản nhận..." /></label>
-            <button className="btn btn-primary" disabled={busy||!workflow||paymentBlocked||!detail.daNhapKho||(!automatic&&!refundReference.trim())} onClick={recordRefund}>{busy?'Đang xử lý...':method==='MOMO'?'Hoàn tiền qua MoMo':method==='VNPAY'?(retryingVnPay?'Kiểm tra trạng thái hoàn VNPay':'Hoàn tiền qua VNPay'):'Ghi nhận đã hoàn tiền'}</button>{!detail.daNhapKho&&<p className="muted">Cần xác nhận xử lý hàng trả trước khi hoàn tiền.</p>}</>}</>}</section>;
+            <button className="btn btn-primary" disabled={busy||!workflow||paymentBlocked||!detail.daNhapKho||(!automatic&&!refundReference.trim())} onClick={recordRefund}>{busy?'Đang xử lý...':method==='VNPAY'?(retryingVnPay?'Kiểm tra trạng thái hoàn VNPay':'Hoàn tiền qua VNPay'):'Ghi nhận đã hoàn tiền'}</button>{!detail.daNhapKho&&<p className="muted">Cần xác nhận xử lý hàng trả trước khi hoàn tiền.</p>}</>}</>}</section>;
         })()}
         {isOpen&&<section className="as-work-block"><h4>Nhắn khách (không bắt buộc)</h4>
           <p className="muted">Các bước xử lý ở trên đã tự gửi thông báo. Chỉ dùng khung này khi cần trao đổi thêm với khách.</p>

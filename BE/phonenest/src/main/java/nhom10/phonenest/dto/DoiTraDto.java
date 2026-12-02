@@ -70,7 +70,7 @@ public record DoiTraDto(
 
     public record XacNhanHoanTienRequest(
             @NotBlank(message = "Vui lòng chọn hình thức hoàn tiền") @Size(max = 60) String hinhThuc,
-            // Bắt buộc với hình thức thủ công; MOMO/VNPAY tự sinh mã giao dịch từ cổng thanh toán.
+            // Bắt buộc với hình thức thủ công; VNPAY tự sinh mã giao dịch từ cổng thanh toán.
             @Size(max = 150) String maGiaoDich,
             @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) Integer phanTram, BigDecimal soTien, @Size(max = 500) String lyDoDieuChinh, LocalDateTime thoiDiemHoan, @NotBlank(message = "Vui lòng ghi chú kết quả hoàn tiền") @Size(max = 500) String ghiChu) {
         public XacNhanHoanTienRequest(String hinhThuc, String maGiaoDich, Integer phanTram, BigDecimal soTien, String lyDoDieuChinh, LocalDateTime thoiDiemHoan) { this(hinhThuc, maGiaoDich, phanTram, soTien, lyDoDieuChinh, thoiDiemHoan, "Ghi nhận hoàn tiền"); }

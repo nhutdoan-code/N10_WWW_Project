@@ -53,9 +53,8 @@ public class CheckoutPaymentSessionService {
             DonHangDto.Checkout checkout,
             List<String> selectedVariants) {
         checkoutIdempotencyService.validateIdempotencyKey(idempotencyKey);
-        if (checkout.phuongThucTt() != PhuongThucTt.VI_DIEN_TU
-                && checkout.phuongThucTt() != PhuongThucTt.CHUYEN_KHOAN) {
-            throw new AppException(HttpStatus.BAD_REQUEST, "Phiên thanh toán chỉ áp dụng cho MoMo hoặc VNPay");
+        if (checkout.phuongThucTt() != PhuongThucTt.CHUYEN_KHOAN) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Phiên thanh toán chỉ áp dụng cho VNPay");
         }
 
         CheckoutDto preview = selectedVariants == null

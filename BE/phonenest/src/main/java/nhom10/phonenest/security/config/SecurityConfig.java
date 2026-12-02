@@ -47,7 +47,6 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/catalog/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/tracking/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/payment/momo/ipn").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payment/vnpay/ipn", "/api/payment/vnpay/return").permitAll()
                         // Public catalogue: read-only.
                         .requestMatchers(HttpMethod.GET,

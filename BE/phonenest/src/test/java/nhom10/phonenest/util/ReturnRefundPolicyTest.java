@@ -12,8 +12,10 @@ class ReturnRefundPolicyTest {
         assertEquals("VNPAY", ReturnRefundPolicy.adminMethod(PhuongThucTt.CHUYEN_KHOAN, "Hoàn tiền đề nghị: Chuyển khoản"));
         assertEquals("CHUYEN_KHOAN", ReturnRefundPolicy.adminMethod(PhuongThucTt.COD, null));
     }
-    @Test void momoUsesStructuredPreferenceNotFreeText() {
-        assertEquals("MOMO", ReturnRefundPolicy.adminMethod(PhuongThucTt.VI_DIEN_TU, "Hoàn tiền đề nghị: Phương thức thanh toán gốc\nMô tả chi tiết: abc\nHoàn tiền đề nghị: Chuyển khoản"));
+    @Test void legacyWalletOrdersAreRefundedByBankTransferOnly() {
+        assertTrue(ReturnRefundPolicy.customerAllowed(PhuongThucTt.VI_DIEN_TU, "Chuyển khoản"));
+        assertFalse(ReturnRefundPolicy.customerAllowed(PhuongThucTt.VI_DIEN_TU, "Phương thức thanh toán gốc"));
+        assertEquals("CHUYEN_KHOAN", ReturnRefundPolicy.adminMethod(PhuongThucTt.VI_DIEN_TU, "Hoàn tiền đề nghị: Phương thức thanh toán gốc\nMô tả chi tiết: abc"));
         assertEquals("CHUYEN_KHOAN", ReturnRefundPolicy.adminMethod(PhuongThucTt.VI_DIEN_TU, "Hoàn tiền đề nghị: Chuyển khoản\nMô tả chi tiết: abc"));
     }
 }
